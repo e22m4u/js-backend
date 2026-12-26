@@ -2,14 +2,50 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 /**
- * Каталог шаблона проекта.
+ * Шаблон проекта по умолчанию.
  *
  * @type {string}
  */
-export const TEMPLATE_DIR = path.resolve(
-  import.meta.dirname,
-  '../../templates/project',
-);
+export const DEFAULT_TEMPLATE = 'api-server';
+
+/**
+ * Каталоги шаблонов проектов.
+ *
+ * @type {Record<string, string>}
+ */
+export const TEMPLATE_DIRS = {
+  'api-server': path.resolve(import.meta.dirname, '../../templates/api-server'),
+  'hello-world': path.resolve(
+    import.meta.dirname,
+    '../../templates/hello-world',
+  ),
+};
+
+/**
+ * Имена доступных шаблонов.
+ *
+ * @type {string[]}
+ */
+export const TEMPLATE_NAMES = Object.keys(TEMPLATE_DIRS);
+
+/**
+ * Получить каталог шаблона по имени.
+ *
+ * @param {string} template
+ * @returns {string}
+ */
+function resolveTemplateDir(template) {
+  if (
+    typeof template !== 'string' ||
+    !Object.prototype.hasOwnProperty.call(TEMPLATE_DIRS, template)
+  ) {
+    throw new Error(
+      `Unknown template "${template}". ` +
+        `Available templates: ${TEMPLATE_NAMES.join(', ')}.`,
+    );
+  }
+  return TEMPLATE_DIRS[template];
+}
 
 /**
  * Нормализовать имя проекта для поля name в package.json.
@@ -72,19 +108,26 @@ async function copyTemplate(sourceDir, targetDir, replacements) {
  * @param {string} options.targetDir
  * @param {boolean} [options.force]
  * @param {string} options.backendVersion
+ * @param {string} [options.template]
  * @returns {Promise<{targetDir: string, projectName: string}>}
  */
 export async function createProject(options) {
   if (!options || typeof options !== 'object' || Array.isArray(options)) {
     throw new Error('Options must be an object.');
   }
-  const {targetDir, force = false, backendVersion} = options;
+  const {
+    targetDir,
+    force = false,
+    backendVersion,
+    template = DEFAULT_TEMPLATE,
+  } = options;
   if (typeof targetDir !== 'string' || !targetDir.trim()) {
     throw new Error('Target directory must be a non-empty string.');
   }
   if (typeof backendVersion !== 'string' || !backendVersion.trim()) {
     throw new Error('Backend version must be a non-empty string.');
   }
+  const templateDir = resolveTemplateDir(template);
   const resolvedTargetDir = path.resolve(targetDir);
   let targetStat;
   try {
@@ -109,7 +152,7 @@ export async function createProject(options) {
     await fs.mkdir(resolvedTargetDir, {recursive: true});
   }
   const projectName = normalizeProjectName(path.basename(resolvedTargetDir));
-  await copyTemplate(TEMPLATE_DIR, resolvedTargetDir, {
+  await copyTemplate(templateDir, resolvedTargetDir, {
     projectName,
     backendVersion,
   });

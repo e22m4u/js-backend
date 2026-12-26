@@ -141,8 +141,19 @@ server.listen(3000, 'localhost');
 
 ## Создание проекта
 
-Проект с автозагрузкой деклараций, двумя моделями, пользовательской операцией,
-OpenAPI документом и Swagger UI создаётся командой:
+CLI создаёт проект из одного из двух шаблонов:
+
+| Шаблон | Описание |
+|---|---|
+| `api-server` (по умолчанию) | REST API с моделями `role` и `user`, связью `referencesMany`, OpenAPI и Swagger UI |
+| `hello-world` | пример операции `hello` ресурса `action`, OpenAPI и Swagger UI |
+
+Оба шаблона публикуют корневой маршрут `GET /` с именем и версией
+проекта, временем работы сервера и локальным временем. Корневой маршрут
+регистрируется напрямую через `app.getRouter()` и не входит в OpenAPI
+документ.
+
+Создание проекта `api-server`:
 
 ```bash
 npx @e22m4u/js-backend@latest create my-api
@@ -150,23 +161,36 @@ cd my-api
 npm start
 ```
 
+Создание проекта `hello-world`:
+
+```bash
+npx @e22m4u/js-backend@latest create my-app --template hello-world
+cd my-app
+npm start
+```
+
 Команда создаёт файлы и устанавливает зависимости. Доступны опции:
 
+- `-t, --template <name>` - шаблон проекта: `api-server` (по умолчанию)
+  или `hello-world`;
 - `--no-install` - не устанавливать зависимости;
 - `--force` - разрешить запись в непустой каталог;
 - `--help` - показать справку;
 - `--version` - показать версию пакета.
 
-Если установка не выполнялась, запустите `npm install` в созданном каталоге.
-Swagger UI не входит в `@e22m4u/js-backend`, поэтому подключается отдельно:
-документ публикуется приложением, а статические файлы интерфейса раздаются
-пакетом `swagger-ui-dist` через `@e22m4u/js-http-static-router`.
+Неизвестное имя шаблона приводит к ошибке до создания каталога проекта.
+Если установка не выполнялась, запустите `npm install` в созданном
+каталоге. Swagger UI не входит в `@e22m4u/js-backend`, поэтому
+подключается отдельно: документ публикуется приложением, а статические
+файлы интерфейса раздаются пакетом `swagger-ui-dist` через
+`@e22m4u/js-http-static-router`.
 
-Содержимое создаваемого `package.json`:
+Содержимое создаваемого `package.json` (одинаково для обоих шаблонов):
 
 ```json
 {
   "name": "my-api",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -181,6 +205,8 @@ Swagger UI не входит в `@e22m4u/js-backend`, поэтому подкл�
 }
 ```
 
+### Шаблон api-server
+
 Структура создаваемого проекта:
 
 ```text
@@ -189,11 +215,13 @@ my-api/
     datasources/
       db.js
     models/
-      city.js
+      role.js
       user.js
     resources/
-      city.js
+      role.js
       user.js
+    utils/
+      uptime.js
   swagger/
     index.html
   index.js
@@ -214,17 +242,21 @@ export default app => {
 };
 ```
 
-Содержимое `src/models/city.js`:
+Содержимое `src/models/role.js`:
 
 ```js
 import {DataType} from '@e22m4u/js-backend';
 
 export default app => {
   app.defineModel({
-    name: 'city',
+    name: 'role',
     datasource: 'db',
     properties: {
-      name: {type: DataType.STRING, required: true},
+      name: {
+        type: DataType.STRING,
+        required: true,
+        unique: true,
+      },
     },
   });
 };
@@ -240,36 +272,30 @@ export default app => {
     name: 'user',
     datasource: 'db',
     properties: {
-      name: {type: DataType.STRING, required: true},
-      email: {type: DataType.STRING, required: true},
-      password: {type: DataType.STRING, required: true},
-      active: {type: DataType.BOOLEAN, default: true},
-      cityId: DataType.NUMBER,
-      createdAt: {
+      username: {
         type: DataType.STRING,
-        default: () => new Date().toISOString(),
+        required: true,
+        unique: true,
       },
     },
     relations: {
-      city: {
-        type: RelationType.BELONGS_TO,
-        model: 'city',
-        foreignKey: 'cityId',
+      roles: {
+        type: RelationType.REFERENCES_MANY,
+        model: 'role',
+        foreignKey: 'roleIds',
       },
     },
-    hidden: ['password'],
-    readOnly: ['createdAt'],
   });
 };
 ```
 
-Содержимое `src/resources/city.js`:
+Содержимое `src/resources/role.js`:
 
 ```js
 export default app => {
   app.defineResource({
-    model: 'city',
-    expose: ['find', 'findById', 'count', 'create'],
+    model: 'role',
+    path: '/api/roles',
   });
 };
 ```
@@ -277,40 +303,56 @@ export default app => {
 Содержимое `src/resources/user.js`:
 
 ```js
-import {DataType} from '@e22m4u/js-backend';
-
 export default app => {
   app.defineResource({
     model: 'user',
-    expose: [
-      'find',
-      'findById',
-      'count',
-      'create',
-      'patchById',
-      'replaceById',
-      'deleteById',
-      'activate',
-    ],
-    operations: {
-      activate: {
-        method: 'POST',
-        path: '/:id/activate',
-        description: 'Activates a user',
-        params: {id: DataType.NUMBER},
-        returns: 'user',
-        handler: async ctx => {
-          return app
-            .getRepository('user')
-            .patchById(ctx.params.id, {active: true});
-        },
-      },
-    },
+    path: '/api/users',
   });
 };
 ```
 
-Содержимое `index.js`:
+Содержимое `src/utils/uptime.js`:
+
+```js
+import packageJson from '../../package.json' with {type: 'json'};
+
+export function getUptimeText() {
+  const totalSeconds = Math.floor(process.uptime());
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  let uptime = `${packageJson.name} v${packageJson.version} Uptime`;
+  if (days) {
+    uptime += ` ${days}d`;
+  }
+  if (days || hours) {
+    uptime += ` ${hours}h`;
+  }
+  if (days || hours || minutes) {
+    uptime += ` ${minutes}m`;
+  }
+  uptime += ` ${seconds}s`;
+  const now = new Date();
+  const timeZoneOffset = -now.getTimezoneOffset();
+  const offsetSign = timeZoneOffset >= 0 ? '+' : '-';
+  const offsetMinutes = Math.abs(timeZoneOffset);
+  const offsetHours = String(Math.floor(offsetMinutes / 60)).padStart(2, '0');
+  const offsetRemainingMinutes = String(offsetMinutes % 60).padStart(2, '0');
+  return (
+    `${uptime}\n` +
+    `Server time ${now.toLocaleTimeString()} ` +
+    `GMT${offsetSign}${offsetHours}${offsetRemainingMinutes}`
+  );
+}
+```
+
+`src/utils/uptime.js` читает имя и версию из `package.json`, форматирует
+`process.uptime()` в дни, часы, минуты и секунды, а также добавляет
+локальное время с корректным смещением GMT, включая зоны с получасовым
+смещением.
+
+Содержимое `index.js` шаблона `api-server`:
 
 ```js
 import http from 'node:http';
@@ -318,17 +360,27 @@ import path from 'node:path';
 import {Application} from '@e22m4u/js-backend';
 import {HttpStaticRouter} from '@e22m4u/js-http-static-router';
 import swaggerUiDist from 'swagger-ui-dist';
+import packageJson from './package.json' with {type: 'json'};
+import {getUptimeText} from './src/utils/uptime.js';
 
 const app = new Application({
-  basePath: '/api',
   openApi: {
     path: '/openapi.json',
-    info: {title: 'My API', version: '1.0.0'},
+    info: {
+      title: packageJson.name,
+      version: packageJson.version,
+    },
   },
   autoload: path.join(import.meta.dirname, 'src'),
 });
 
 await app.build();
+
+app.getRouter().defineRoute({
+  method: 'GET',
+  path: '/',
+  handler: () => getUptimeText(),
+});
 
 const staticRouter = new HttpStaticRouter();
 
@@ -352,13 +404,16 @@ const server = http.createServer(async (req, res) => {
 const port = Number(process.env.PORT) || 3000;
 
 server.listen(port, 'localhost', () => {
-  console.log(`REST:    http://localhost:${port}/api/users`);
+  console.log(`Main:    http://localhost:${port}/`);
+  console.log(`Users:   http://localhost:${port}/api/users`);
+  console.log(`Roles:   http://localhost:${port}/api/roles`);
   console.log(`OpenAPI: http://localhost:${port}/openapi.json`);
   console.log(`Swagger: http://localhost:${port}/docs`);
 });
 ```
 
-Содержимое `swagger/index.html`:
+Содержимое `swagger/index.html` (одинаково для обоих шаблонов;
+`{{projectName}}` подставляется CLI):
 
 ```html
 <!doctype html>
@@ -366,7 +421,7 @@ server.listen(port, 'localhost', () => {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>My API - Swagger UI</title>
+    <title>{{projectName}} - Swagger UI</title>
     <link rel="stylesheet" href="/docs/assets/swagger-ui.css" />
   </head>
   <body>
@@ -390,38 +445,123 @@ server.listen(port, 'localhost', () => {
 </html>
 ```
 
+### Шаблон hello-world
+
+Структура создаваемого проекта:
+
+```text
+my-app/
+  src/
+    resources/
+      action.js
+    utils/
+      uptime.js
+  swagger/
+    index.html
+  index.js
+  package.json
+```
+
+Содержимое `src/resources/action.js`:
+
+```js
+import {DataType} from '@e22m4u/js-backend';
+
+export default app => {
+  app.defineResource({
+    path: '/action',
+    operations: {
+      hello: {
+        method: 'GET',
+        path: '/',
+        description: 'Returns a greeting',
+        returns: {
+          message: {
+            type: DataType.STRING,
+          },
+        },
+        handler: () => ({
+          message: 'Hello world!',
+        }),
+      },
+    },
+  });
+};
+```
+
+Ресурс `action` не имеет модели и объявляет пользовательскую операцию
+`hello`. Маршрут `GET /action` возвращает JSON `{"message":"Hello world!"}`
+и попадает в OpenAPI документ. Файлы `src/utils/uptime.js`,
+`swagger/index.html` и `index.js` совпадают с шаблоном `api-server`;
+в `index.js` меняются только строки вывода адресов:
+
+```js
+console.log(`Main:    http://localhost:${port}/`);
+console.log(`Action:  http://localhost:${port}/action`);
+console.log(`OpenAPI: http://localhost:${port}/openapi.json`);
+console.log(`Swagger: http://localhost:${port}/docs`);
+```
+
+### Запуск и проверка
+
 Запуск проекта:
 
 ```bash
 npm start
 ```
 
-После запуска доступны:
+После запуска `api-server` доступны:
 
-- `http://localhost:3000/api/users` - REST API;
-- `http://localhost:3000/openapi.json` - OpenAPI документ 3.1.2;
-- `http://localhost:3000/docs` - Swagger UI.
+- `GET /` - имя, версия, время работы сервера и локальное время;
+- `/api/roles` - CRUD ролей;
+- `/api/users` - CRUD пользователей и связь `roles`;
+- `/openapi.json` - OpenAPI документ 3.1.2;
+- `/docs` - Swagger UI.
 
 Проверка запросами:
 
 ```bash
+curl http://localhost:3000/
+
+curl -X POST http://localhost:3000/api/roles \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"admin"}'
+
 curl -X POST http://localhost:3000/api/users \
   -H 'Content-Type: application/json' \
-  -d '{"name":"Alice","email":"alice@example.com","password":"secret"}'
+  -d '{"username":"alice","roleIds":[1]}'
 
 curl http://localhost:3000/api/users
-curl http://localhost:3000/api/users/count
-curl --globoff 'http://localhost:3000/api/users?filter={"where":{"name":"Alice"},"include":"city"}'
+curl --globoff 'http://localhost:3000/api/users?filter={"include":"roles"}'
+```
+
+После запуска `hello-world` доступны:
+
+- `GET /` - имя, версия, время работы сервера и локальное время;
+- `GET /action` - пример пользовательской операции ресурса без модели;
+- `/openapi.json` - OpenAPI документ 3.1.2;
+- `/docs` - Swagger UI.
+
+```bash
+curl http://localhost:3000/
+curl http://localhost:3000/action
+curl http://localhost:3000/openapi.json
+curl http://localhost:3000/docs
 ```
 
 `index.js` включает OpenAPI документ и собирает приложение до старта
-сервера. Статический маршрутизатор первым обрабатывает `/docs` и
-`/docs/assets`: первый маршрут возвращает страницу Swagger UI, второй
-раздает файлы `swagger-ui-dist`, а остальные запросы передаются в
-`app.handleRequest`. Страница Swagger UI загружает документ по адресу
-`/openapi.json`. Модель `user` скрывает `password` через `hidden` и
-запрещает запись `createdAt` через `readOnly`; связь `city` раскрывается
-параметром `include`.
+сервера. Корневой маршрут добавляется в `app.getRouter()` напрямую и
+поэтому не входит в декларативный план сборки и OpenAPI документ.
+Статический маршрутизатор первым обрабатывает `/docs` и `/docs/assets`:
+первый маршрут возвращает страницу Swagger UI, второй раздает файлы
+`swagger-ui-dist`, а остальные запросы передаются в `app.handleRequest`.
+Страница Swagger UI загружает документ по адресу `/openapi.json`.
+
+В шаблоне `api-server` поля `role.name` и `user.username` обязательны и
+уникальны. Связь `roles` типа `referencesMany` хранит идентификаторы ролей
+в автоматически добавляемом свойстве `roleIds` и раскрывается параметром
+`include`. В шаблоне `hello-world` операция `hello` ресурса `action`
+демонстрирует пользовательскую операцию немодельного ресурса.
 
 ## Адаптеры
 

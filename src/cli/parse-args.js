@@ -1,5 +1,7 @@
 import {parseArgs} from 'node:util';
 
+import {DEFAULT_TEMPLATE} from './create-project.js';
+
 /**
  * Текст справки CLI.
  *
@@ -9,13 +11,16 @@ export const HELP_TEXT = `Usage:
   js-backend create <directory> [options]
 
 Options:
-  -f, --force        allow writing to a non-empty directory
-      --no-install   skip dependency installation
-  -h, --help         show this help
-  -v, --version      show the package version
+  -f, --force            allow writing to a non-empty directory
+  -t, --template <name>  project template: api-server (default), hello-world
+      --no-install       skip dependency installation
+  -h, --help             show this help
+  -v, --version          show the package version
 
 Examples:
   js-backend create my-api
+  js-backend create my-api --template api-server
+  js-backend create my-app --template hello-world
   js-backend create my-api --no-install
   js-backend create my-api --force
 `;
@@ -36,6 +41,7 @@ export function parseCliArgs(argv) {
         force: {type: 'boolean', short: 'f'},
         help: {type: 'boolean', short: 'h'},
         'no-install': {type: 'boolean'},
+        template: {type: 'string', short: 't'},
         version: {type: 'boolean', short: 'v'},
       },
     });
@@ -49,6 +55,7 @@ export function parseCliArgs(argv) {
     extraArgs,
     force: Boolean(parsed.values.force),
     install: !parsed.values['no-install'],
+    template: parsed.values.template ?? DEFAULT_TEMPLATE,
     help: Boolean(parsed.values.help),
     version: Boolean(parsed.values.version),
   };

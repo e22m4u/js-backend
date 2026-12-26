@@ -30,7 +30,7 @@ describe('CLI createProject', function () {
   });
 
   describe('createProject', function () {
-    it('should create the project tree with rendered package.json', async function () {
+    it('should create the api-server project tree with rendered package.json', async function () {
       const root = await fs.mkdtemp(path.join(os.tmpdir(), 'js-backend-cli-'));
       try {
         const targetDir = path.join(root, 'my-api');
@@ -39,6 +39,7 @@ describe('CLI createProject', function () {
           await fs.readFile(path.join(targetDir, 'package.json'), 'utf8'),
         );
         expect(packageJson.name).to.equal('my-api');
+        expect(packageJson.version).to.equal('0.1.0');
         expect(packageJson.dependencies['@e22m4u/js-backend']).to.equal(
           '^1.2.3',
         );
@@ -46,10 +47,11 @@ describe('CLI createProject', function () {
           'index.js',
           'swagger/index.html',
           'src/datasources/db.js',
-          'src/models/city.js',
+          'src/models/role.js',
           'src/models/user.js',
-          'src/resources/city.js',
+          'src/resources/role.js',
           'src/resources/user.js',
+          'src/utils/uptime.js',
         ];
         for (const file of expectedFiles) {
           const stat = await fs.stat(path.join(targetDir, file));
@@ -60,8 +62,64 @@ describe('CLI createProject', function () {
           'utf8',
         );
         expect(indexPath).to.include("'swagger/index.html'");
+        expect(indexPath).to.include('app.getRouter().defineRoute');
         expect(indexPath).to.not.include('public/swagger');
         expect(await fs.readdir(targetDir)).to.not.include('public');
+        expect(
+          await fs.readdir(path.join(targetDir, 'src/resources')),
+        ).to.not.include('main.js');
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+
+    it('should create the hello-world project tree', async function () {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'js-backend-cli-'));
+      try {
+        const targetDir = path.join(root, 'my-app');
+        await createProject({
+          targetDir,
+          backendVersion: '1.2.3',
+          template: 'hello-world',
+        });
+        const expectedFiles = [
+          'index.js',
+          'swagger/index.html',
+          'src/resources/action.js',
+          'src/utils/uptime.js',
+        ];
+        for (const file of expectedFiles) {
+          const stat = await fs.stat(path.join(targetDir, file));
+          expect(stat.isFile()).to.be.true;
+        }
+        const indexPath = await fs.readFile(
+          path.join(targetDir, 'index.js'),
+          'utf8',
+        );
+        expect(indexPath).to.include('app.getRouter().defineRoute');
+        expect(indexPath).to.include("'swagger/index.html'");
+        expect(await fs.readdir(path.join(targetDir, 'src'))).to.not.include(
+          'models',
+        );
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+
+    it('should reject an unknown template before creating the target directory', async function () {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'js-backend-cli-'));
+      try {
+        const targetDir = path.join(root, 'my-api');
+        await expect(
+          createProject({
+            targetDir,
+            backendVersion: '1.0.0',
+            template: 'foo',
+          }),
+        ).to.be.rejectedWith(
+          'Unknown template "foo". Available templates: api-server, hello-world.',
+        );
+        await expect(fs.stat(targetDir)).to.be.rejectedWith('ENOENT');
       } finally {
         await fs.rm(root, {recursive: true, force: true});
       }

@@ -3,17 +3,27 @@ import path from 'node:path';
 import {Application} from '@e22m4u/js-backend';
 import {HttpStaticRouter} from '@e22m4u/js-http-static-router';
 import swaggerUiDist from 'swagger-ui-dist';
+import packageJson from './package.json' with {type: 'json'};
+import {getUptimeText} from './src/utils/uptime.js';
 
 const app = new Application({
-  basePath: '/api',
   openApi: {
     path: '/openapi.json',
-    info: {title: 'My API', version: '1.0.0'},
+    info: {
+      title: packageJson.name,
+      version: packageJson.version,
+    },
   },
   autoload: path.join(import.meta.dirname, 'src'),
 });
 
 await app.build();
+
+app.getRouter().defineRoute({
+  method: 'GET',
+  path: '/',
+  handler: () => getUptimeText(),
+});
 
 const staticRouter = new HttpStaticRouter();
 
@@ -37,7 +47,8 @@ const server = http.createServer(async (req, res) => {
 const port = Number(process.env.PORT) || 3000;
 
 server.listen(port, 'localhost', () => {
-  console.log(`REST:    http://localhost:${port}/api/users`);
+  console.log(`Main:    http://localhost:${port}/`);
+  console.log(`Action:  http://localhost:${port}/action`);
   console.log(`OpenAPI: http://localhost:${port}/openapi.json`);
   console.log(`Swagger: http://localhost:${port}/docs`);
 });

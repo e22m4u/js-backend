@@ -127,6 +127,7 @@ export async function runCli(argv, options = {}) {
     targetDir,
     force: parsed.force,
     backendVersion,
+    template: parsed.template,
   });
   if (parsed.install) {
     stdout.write(`Installing dependencies in ${displayTargetDir}...\n`);
