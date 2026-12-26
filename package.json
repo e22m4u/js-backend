@@ -1,0 +1,73 @@
+{
+  "name": "@e22m4u/js-backend",
+  "version": "0.0.1",
+  "description": "Backend-фреймворк с декларативными моделями, ресурсами, валидацией и OpenAPI",
+  "author": "Mikhail Evstropov <e22m4u@yandex.ru>",
+  "license": "MIT",
+  "keywords": [
+    "js-backend",
+    "backend",
+    "rest",
+    "api",
+    "repository",
+    "openapi"
+  ],
+  "homepage": "https://github.com/e22m4u/js-backend",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/e22m4u/js-backend.git"
+  },
+  "type": "module",
+  "types": "./src/index.d.ts",
+  "module": "./src/index.js",
+  "main": "./dist/cjs/index.cjs",
+  "exports": {
+    "types": "./src/index.d.ts",
+    "import": "./src/index.js",
+    "require": "./dist/cjs/index.cjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "lint": "tsc && eslint ./src",
+    "lint:fix": "tsc && eslint ./src --fix",
+    "format": "prettier --write \"./src/**/*.{js,ts}\"",
+    "test": "npm run lint && c8 --reporter=text-summary mocha --bail",
+    "test:coverage": "npm run lint && c8 --reporter=text mocha --bail",
+    "build:cjs": "rimraf ./dist/cjs && node build-cjs.js",
+    "prepare": "husky"
+  },
+  "dependencies": {
+    "@e22m4u/js-autoload": "~0.0.4",
+    "@e22m4u/js-repository": "~0.8.10",
+    "@e22m4u/js-repository-json-schema": "~0.0.5",
+    "@e22m4u/js-trie-router": "~0.8.2",
+    "@e22m4u/js-trie-router-json-schema": "~0.1.2",
+    "@e22m4u/js-trie-router-openapi": "~0.1.2"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "~21.3.0",
+    "@commitlint/config-conventional": "~21.3.0",
+    "@eslint/js": "~10.0.1",
+    "@types/chai": "~5.2.3",
+    "@types/chai-as-promised": "~8.0.2",
+    "@types/mocha": "~10.0.10",
+    "@types/node": "~26.6.12",
+    "c8": "~12.0.0",
+    "chai": "~6.3.0",
+    "chai-as-promised": "~8.0.2",
+    "esbuild": "~0.28.2",
+    "eslint": "~10.17.0",
+    "eslint-config-prettier": "~10.2.0",
+    "eslint-plugin-chai-expect": "~4.1.1",
+    "eslint-plugin-jsdoc": "~65.8.0",
+    "eslint-plugin-mocha": "~12.0.2",
+    "globals": "~17.15.0",
+    "husky": "~9.1.7",
+    "mocha": "~12.0.3",
+    "prettier": "~3.10.2",
+    "rimraf": "~6.1.4",
+    "typescript": "~6.0.3"
+  }
+}

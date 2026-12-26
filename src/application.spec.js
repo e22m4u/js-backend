@@ -1,0 +1,1575 @@
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import {expect} from 'chai';
+import {
+  DataType,
+  Repository,
+  DefinitionRegistry,
+  InvalidArgumentError,
+} from '@e22m4u/js-repository';
+import {TrieRouterJsonSchema} from '@e22m4u/js-trie-router-json-schema';
+import {
+  TrieRouterOpenApi,
+  OADocumentBuilder,
+} from '@e22m4u/js-trie-router-openapi';
+
+import {Application, operations} from './index.js';
+import {ResourceRegistry} from './resource-registry.js';
+
+/**
+ * Запустить временный HTTP-сервер приложения.
+ *
+ * @param {Application} app
+ * @param {Function} callback
+ * @returns {Promise<*>}
+ */
+async function withServer(app, callback) {
+  const server = http.createServer(app.handleRequest);
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  try {
+    const {port} = server.address();
+    return await callback(`http://127.0.0.1:${port}`);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+}
+
+/**
+ * Создать приложение с моделью user и ресурсом.
+ *
+ * @param {object} [options]
+ * @param {object|false} [resource]
+ * @returns {Application}
+ */
+function createBasicUserApp(options = {}, resource = {model: 'user'}) {
+  const app = new Application(options);
+  app.defineDatasource({name: 'db', adapter: 'memory'});
+  app.defineModel({
+    name: 'user',
+    datasource: 'db',
+    properties: {
+      name: {type: DataType.STRING, required: true},
+      email: {type: DataType.STRING},
+    },
+  });
+  if (resource !== false) {
+    app.defineResource(resource);
+  }
+  return app;
+}
+
+describe('Application', function () {
+  describe('constructor', function () {
+    it('should validate the parameter "options"', function () {
+      expect(() => new Application(null)).to.throw(InvalidArgumentError);
+      expect(() => new Application([])).to.throw(InvalidArgumentError);
+      expect(() => new Application('str')).to.throw(InvalidArgumentError);
+      expect(() => new Application(10)).to.throw(InvalidArgumentError);
+      expect(() => new Application(undefined)).to.not.throw();
+      expect(() => new Application({})).to.not.throw();
+    });
+
+    it('should validate the option "basePath"', function () {
+      expect(() => new Application({basePath: 10})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => new Application({basePath: 'api'})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => new Application({basePath: '/api?x=1'})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => new Application({basePath: ''})).to.not.throw();
+      expect(() => new Application({basePath: '/'})).to.not.throw();
+      expect(() => new Application({basePath: '/api/'})).to.not.throw();
+    });
+
+    it('should validate the option "validation"', function () {
+      expect(() => new Application({validation: 'true'})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => new Application({validation: false})).to.not.throw();
+    });
+
+    it('should validate the option "openApi"', function () {
+      expect(() => new Application({openApi: 'true'})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => new Application({openApi: []})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => new Application({openApi: {path: 'docs'}})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => new Application({openApi: {path: '/docs/'}})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => new Application({openApi: {info: []}})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => new Application({openApi: true})).to.not.throw();
+      expect(() => new Application({openApi: false})).to.not.throw();
+      expect(() => new Application({openApi: {path: '/docs'}})).to.not.throw();
+    });
+
+    it('should validate the option "autoload"', function () {
+      expect(() => new Application({autoload: 10})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => new Application({autoload: ''})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => new Application({autoload: {unknown: '/tmp'}})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => new Application({autoload: {models: 10}})).to.throw(
+        InvalidArgumentError,
+      );
+    });
+
+    it('should validate the hooks options', function () {
+      expect(() => new Application({preHandler: 'hook'})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => new Application({preHandler: [() => {}, 'hook']})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => new Application({postHandler: 10})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => new Application({preHandler: () => {}})).to.not.throw();
+      expect(() => new Application({postHandler: [() => {}]})).to.not.throw();
+    });
+
+    it('should register TrieRouterJsonSchema only when validation is enabled', function () {
+      const appWithValidation = new Application();
+      expect(appWithValidation.getRouter().container.has(TrieRouterJsonSchema))
+        .to.be.true;
+      const appWithoutValidation = new Application({validation: false});
+      expect(
+        appWithoutValidation.getRouter().container.has(TrieRouterJsonSchema),
+      ).to.be.false;
+    });
+
+    it('should register OpenAPI services only when openApi is enabled', function () {
+      const defaultApp = new Application();
+      expect(defaultApp.getRouter().container.has(TrieRouterOpenApi)).to.be
+        .false;
+      expect(defaultApp.getRouter().container.has(OADocumentBuilder)).to.be
+        .false;
+
+      const disabledApp = new Application({openApi: false});
+      expect(disabledApp.getRouter().container.has(TrieRouterOpenApi)).to.be
+        .false;
+
+      const enabledApp = new Application({openApi: true});
+      expect(enabledApp.getRouter().container.has(TrieRouterOpenApi)).to.be
+        .true;
+      expect(enabledApp.getRouter().container.has(OADocumentBuilder)).to.be
+        .true;
+    });
+  });
+
+  describe('handleRequest', function () {
+    it('should be bound to the application instance', function () {
+      const app = new Application();
+      expect(app.handleRequest).to.be.a('function');
+      expect(() => http.createServer(app.handleRequest)).to.not.throw();
+    });
+
+    it('should return a configuration error before build()', async function () {
+      const app = createBasicUserApp();
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/users`);
+        expect(response.status).to.equal(500);
+        const body = await response.json();
+        expect(body.error.message).to.include('not built');
+      });
+    });
+  });
+
+  describe('build', function () {
+    it('should be idempotent and share the internal promise', async function () {
+      const app = createBasicUserApp();
+      const [first, second] = await Promise.all([app.build(), app.build()]);
+      expect(first).to.equal(app);
+      expect(second).to.equal(app);
+      const third = await app.build();
+      expect(third).to.equal(app);
+    });
+
+    it('should block declarations after build() starts', async function () {
+      const app = createBasicUserApp();
+      await app.build();
+      expect(() =>
+        app.defineDatasource({name: 'other', adapter: 'memory'}),
+      ).to.throw(InvalidArgumentError);
+      expect(() => app.defineModel({name: 'other', properties: {}})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() =>
+        app.defineResource({
+          path: '/health',
+          operations: {
+            check: {
+              method: 'GET',
+              path: '/',
+              handler: () => ({ok: true}),
+            },
+          },
+        }),
+      ).to.throw(InvalidArgumentError);
+    });
+  });
+
+  describe('defineDatasource and defineModel', function () {
+    it('should return the application instance', function () {
+      const app = new Application();
+      expect(app.defineDatasource({name: 'db', adapter: 'memory'})).to.equal(
+        app,
+      );
+      expect(
+        app.defineModel({
+          name: 'user',
+          datasource: 'db',
+          properties: {name: DataType.STRING},
+        }),
+      ).to.equal(app);
+    });
+
+    it('should validate model definition shape', function () {
+      const app = new Application();
+      expect(() => app.defineModel(null)).to.throw(InvalidArgumentError);
+      expect(() => app.defineModel([])).to.throw(InvalidArgumentError);
+      expect(() => app.defineModel({})).to.throw(InvalidArgumentError);
+    });
+
+    it('should validate hidden/readOnly list shapes locally', function () {
+      const app = new Application();
+      const baseModel = {
+        name: 'user',
+        properties: {name: DataType.STRING},
+      };
+      expect(() =>
+        app.defineModel({...baseModel, hidden: 'password'}),
+      ).to.throw(InvalidArgumentError);
+      expect(() => app.defineModel({...baseModel, hidden: ['']})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() =>
+        app.defineModel({...baseModel, readOnly: ['a', 'a']}),
+      ).to.throw(InvalidArgumentError);
+      expect(() => app.defineModel({...baseModel, readOnly: [10]})).to.throw(
+        InvalidArgumentError,
+      );
+    });
+
+    it('should strip hidden/readOnly from the repository model definition', function () {
+      const app = new Application();
+      app.defineModel({
+        name: 'user',
+        properties: {
+          name: DataType.STRING,
+          password: DataType.STRING,
+        },
+        hidden: ['password'],
+        readOnly: ['name'],
+      });
+      const registry = app.getRouter().container.get(DefinitionRegistry);
+      const modelDef = registry.getModel('user');
+      expect(modelDef).to.not.have.property('hidden');
+      expect(modelDef).to.not.have.property('readOnly');
+    });
+
+    it('should allow data-only models without a datasource', async function () {
+      const app = new Application({openApi: true});
+      app.defineModel({
+        name: 'city',
+        properties: {name: DataType.STRING},
+      });
+      await app.build();
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const document = builder.getDocumentObjectRef();
+      expect(document.components.schemas).to.have.property('city');
+      expect(document.components.schemas).to.have.property('cityInput');
+      expect(document.components.schemas).to.have.property('cityPartialInput');
+    });
+
+    it('should validate hidden/readOnly property names in build()', async function () {
+      const app = new Application({openApi: true});
+      app.defineModel({
+        name: 'user',
+        datasource: 'db',
+        properties: {name: DataType.STRING},
+        hidden: ['missing'],
+      });
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      await expect(app.build()).to.be.rejectedWith(InvalidArgumentError);
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const document = builder.getDocumentObjectRef();
+      expect(document.components).to.equal(undefined);
+    });
+
+    it('should validate hidden/readOnly names against properties inherited via base', async function () {
+      const app = new Application({openApi: true});
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      app.defineModel({
+        name: 'entity',
+        datasource: 'db',
+        properties: {
+          name: {type: DataType.STRING, required: true},
+        },
+      });
+      app.defineModel({
+        name: 'user',
+        base: 'entity',
+        datasource: 'db',
+        hidden: ['name'],
+      });
+      await app.build();
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const userSchema = builder.getDocumentObjectRef().components.schemas.user;
+      expect(userSchema.properties).to.not.have.property('name');
+    });
+  });
+
+  describe('defineResource', function () {
+    it('should normalize path by pluralizing the model name', function () {
+      const app = new Application();
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      app.defineModel({name: 'user', datasource: 'db'});
+      app.defineModel({name: 'city', datasource: 'db'});
+      app.defineResource({model: 'user'});
+      app.defineResource({model: 'city'});
+      const registry = app.getRouter().container.get(ResourceRegistry);
+      expect(registry.getModelResource('user').path).to.equal('/users');
+      expect(registry.getModelResource('city').path).to.equal('/cities');
+    });
+
+    it('should validate the resource path', function () {
+      const app = new Application();
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      app.defineModel({name: 'user', datasource: 'db'});
+      expect(() => app.defineResource({model: 'user', path: 'users'})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() =>
+        app.defineResource({model: 'user', path: '/users/'}),
+      ).to.throw(InvalidArgumentError);
+      expect(() => app.defineResource({model: 'user', path: 10})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => app.defineResource({path: '/'})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() =>
+        app.defineResource({
+          path: '/health',
+          operations: {
+            check: {method: 'GET', path: '/', handler: () => ({ok: true})},
+          },
+        }),
+      ).to.not.throw();
+    });
+
+    it('should validate model and duplicate model resources', function () {
+      const app = new Application();
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      app.defineModel({name: 'user', datasource: 'db'});
+      expect(() => app.defineResource({model: 10})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => app.defineResource({model: ''})).to.throw(
+        InvalidArgumentError,
+      );
+      app.defineResource({model: 'user'});
+      expect(() => app.defineResource({model: 'user'})).to.throw(
+        InvalidArgumentError,
+      );
+    });
+
+    it('should require non-empty operations for a model-less resource', function () {
+      const app = new Application();
+      expect(() => app.defineResource({path: '/health'})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() =>
+        app.defineResource({path: '/health', operations: {}}),
+      ).to.throw(InvalidArgumentError);
+      expect(() =>
+        app.defineResource({path: '/health', operations: []}),
+      ).to.throw(InvalidArgumentError);
+    });
+
+    it('should validate expose names and shape', function () {
+      const app = new Application();
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      app.defineModel({name: 'user', datasource: 'db'});
+      expect(() =>
+        app.defineResource({model: 'user', expose: 'find'}),
+      ).to.throw(InvalidArgumentError);
+      expect(() =>
+        app.defineResource({model: 'user', expose: ['unknown']}),
+      ).to.throw(InvalidArgumentError);
+      expect(() => app.defineResource({model: 'user', expose: [10]})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() =>
+        app.defineResource({
+          path: '/health',
+          expose: ['find'],
+          operations: {
+            check: {method: 'GET', path: '/', handler: () => ({})},
+          },
+        }),
+      ).to.throw(InvalidArgumentError);
+      expect(() =>
+        app.defineResource({model: 'user', expose: []}),
+      ).to.not.throw();
+    });
+
+    it('should validate operation declarations locally', function () {
+      const define = operationDef => {
+        const app = new Application();
+        app.defineDatasource({name: 'db', adapter: 'memory'});
+        app.defineModel({name: 'user', datasource: 'db'});
+        return app.defineResource({
+          model: 'user',
+          operations: {activate: operationDef},
+        });
+      };
+      expect(() => define(null)).to.throw(InvalidArgumentError);
+      expect(() =>
+        define({method: 'POST', path: '/activate', handler: () => {}}),
+      ).to.not.throw(InvalidArgumentError);
+      expect(() =>
+        define({method: 'UNKNOWN', path: '/', handler: () => {}}),
+      ).to.throw(InvalidArgumentError);
+      expect(() =>
+        define({method: 'POST', path: '/', handler: 'handler'}),
+      ).to.throw(InvalidArgumentError);
+      expect(() =>
+        define({method: 'POST', path: '/', status: 99, handler: () => {}}),
+      ).to.throw(InvalidArgumentError);
+      expect(() =>
+        define({
+          method: 'GET',
+          path: '/',
+          status: 204,
+          returns: 'user',
+          handler: () => {},
+        }),
+      ).to.throw(InvalidArgumentError);
+      expect(() =>
+        define({method: 'GET', path: '/:id', handler: () => {}}),
+      ).to.throw(InvalidArgumentError);
+      expect(() =>
+        define({
+          method: 'GET',
+          path: '/',
+          preHandler: 'hook',
+          handler: () => {},
+        }),
+      ).to.throw(InvalidArgumentError);
+      expect(() =>
+        define({
+          method: 'GET',
+          path: '/',
+          body: 10,
+          handler: () => {},
+        }),
+      ).to.throw(InvalidArgumentError);
+      expect(() =>
+        define({
+          method: 'GET',
+          path: '/',
+          query: [],
+          handler: () => {},
+        }),
+      ).to.throw(InvalidArgumentError);
+    });
+
+    it('should snapshot the resource declaration', function () {
+      const app = new Application();
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      app.defineModel({name: 'user', datasource: 'db'});
+      const operationDef = {
+        method: 'GET',
+        path: '/activate',
+        handler: () => ({ok: true}),
+      };
+      const resourceDef = {
+        model: 'user',
+        path: '/users',
+        expose: ['find'],
+        operations: {activate: operationDef},
+      };
+      app.defineResource(resourceDef);
+      resourceDef.path = '/changed';
+      resourceDef.expose.push('create');
+      operationDef.handler = () => ({changed: true});
+      const registry = app.getRouter().container.get(ResourceRegistry);
+      const resource = registry.getModelResource('user');
+      expect(resource.path).to.equal('/users');
+      expect(resource.expose).to.eql(['find']);
+      expect(resource.operations.activate.handler()).to.eql({ok: true});
+    });
+  });
+
+  describe('build validation', function () {
+    it('should reject a resource for an unknown model', async function () {
+      const app = new Application();
+      app.defineResource({model: 'user'});
+      await expect(app.build()).to.be.rejectedWith(InvalidArgumentError);
+    });
+
+    it('should reject a resource for a model without a datasource', async function () {
+      const app = new Application();
+      app.defineModel({name: 'user', properties: {name: DataType.STRING}});
+      app.defineResource({model: 'user'});
+      await expect(app.build()).to.be.rejectedWith(InvalidArgumentError);
+    });
+
+    it('should reject unknown model references in properties and relations', async function () {
+      const appWithPropertyRef = new Application();
+      appWithPropertyRef.defineModel({
+        name: 'user',
+        properties: {
+          city: {type: DataType.OBJECT, model: 'city'},
+        },
+      });
+      await expect(appWithPropertyRef.build()).to.be.rejectedWith(
+        InvalidArgumentError,
+      );
+
+      const appWithRelationRef = new Application();
+      appWithRelationRef.defineModel({
+        name: 'user',
+        relations: {
+          city: {type: 'belongsTo', model: 'city'},
+        },
+      });
+      await expect(appWithRelationRef.build()).to.be.rejectedWith(
+        InvalidArgumentError,
+      );
+    });
+
+    it('should reject component name conflicts', async function () {
+      const app = new Application();
+      app.defineModel({name: 'user', properties: {name: DataType.STRING}});
+      app.defineModel({
+        name: 'userPartial',
+        properties: {name: DataType.STRING},
+      });
+      await expect(app.build()).to.be.rejectedWith(InvalidArgumentError);
+    });
+
+    it('should reject duplicate method and path before mutations', async function () {
+      const app = new Application({openApi: true});
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      app.defineModel({name: 'user', datasource: 'db'});
+      app.defineModel({name: 'order', datasource: 'db'});
+      app.defineResource({
+        model: 'user',
+        path: '/items',
+        expose: ['find'],
+      });
+      app.defineResource({
+        model: 'order',
+        path: '/items',
+        expose: ['find'],
+      });
+      await expect(app.build()).to.be.rejectedWith(
+        InvalidArgumentError,
+        /expose/,
+      );
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      expect(builder.getDocumentObjectRef().components).to.equal(undefined);
+    });
+
+    it('should reject a custom operation route conflicting with a built-in route', async function () {
+      const app = new Application();
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      app.defineModel({name: 'user', datasource: 'db'});
+      app.defineResource({
+        model: 'user',
+        path: '/users',
+        expose: ['find', 'list'],
+        operations: {
+          list: {
+            method: 'GET',
+            path: '/',
+            handler: () => [],
+          },
+        },
+      });
+      await expect(app.build()).to.be.rejectedWith(InvalidArgumentError);
+    });
+  });
+
+  describe('built-in operations', function () {
+    it('should export the operations map', function () {
+      expect(Object.keys(operations)).to.have.members([
+        'find',
+        'findById',
+        'create',
+        'patchById',
+        'replaceById',
+        'deleteById',
+      ]);
+    });
+
+    it('should handle find, findById and create', async function () {
+      const app = createBasicUserApp(
+        {},
+        {model: 'user', expose: ['find', 'findById', 'create']},
+      );
+      await app.build();
+      await withServer(app, async base => {
+        let response = await fetch(`${base}/users`, {
+          method: 'POST',
+          headers: {'content-type': 'application/json'},
+          body: JSON.stringify({name: 'Alice', email: 'alice@example.com'}),
+        });
+        expect(response.status).to.equal(201);
+        const created = await response.json();
+        expect(created).to.eql({
+          id: 1,
+          name: 'Alice',
+          email: 'alice@example.com',
+        });
+
+        response = await fetch(`${base}/users`);
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.eql([created]);
+
+        response = await fetch(`${base}/users/1`);
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.eql(created);
+
+        response = await fetch(`${base}/users/999`);
+        expect(response.status).to.equal(404);
+        const missing = await response.json();
+        expect(missing.error.message).to.include('not found');
+
+        response = await fetch(`${base}/users/abc`);
+        expect(response.status).to.equal(400);
+      });
+    });
+
+    it('should validate request body and params', async function () {
+      const app = createBasicUserApp(
+        {},
+        {model: 'user', expose: ['find', 'findById', 'create']},
+      );
+      await app.build();
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/users`, {
+          method: 'POST',
+          headers: {'content-type': 'application/json'},
+          body: JSON.stringify({email: 'alice@example.com'}),
+        });
+        expect(response.status).to.equal(400);
+        const body = await response.json();
+        expect(body.error.message).to.include('validation failed');
+      });
+    });
+
+    it('should parse and validate the filter query as JSON', async function () {
+      const app = createBasicUserApp(
+        {},
+        {model: 'user', expose: ['find', 'create']},
+      );
+      await app.build();
+      await withServer(app, async base => {
+        for (const name of ['Alice', 'Bob']) {
+          const response = await fetch(`${base}/users`, {
+            method: 'POST',
+            headers: {'content-type': 'application/json'},
+            body: JSON.stringify({name}),
+          });
+          expect(response.status).to.equal(201);
+        }
+        const filter = encodeURIComponent(
+          JSON.stringify({where: {name: 'Bob'}}),
+        );
+        let response = await fetch(`${base}/users?filter=${filter}`);
+        expect(response.status).to.equal(200);
+        const body = await response.json();
+        expect(body).to.have.length(1);
+        expect(body[0].name).to.equal('Bob');
+
+        response = await fetch(`${base}/users?filter=not-json`);
+        expect(response.status).to.equal(400);
+      });
+    });
+
+    it('should publish all built-in operations when expose is omitted', async function () {
+      const app = createBasicUserApp({openApi: true});
+      await app.build();
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const paths = builder.getDocumentObjectRef().paths;
+      expect(paths['/users']).to.have.all.keys('get', 'post');
+      expect(paths['/users/{id}']).to.have.all.keys(
+        'get',
+        'patch',
+        'put',
+        'delete',
+      );
+    });
+
+    it('should handle patchById, replaceById and deleteById', async function () {
+      const app = createBasicUserApp();
+      await app.build();
+      await withServer(app, async base => {
+        let response = await fetch(`${base}/users`, {
+          method: 'POST',
+          headers: {'content-type': 'application/json'},
+          body: JSON.stringify({name: 'Alice', email: 'a@example.com'}),
+        });
+        expect(response.status).to.equal(201);
+
+        response = await fetch(`${base}/users/1`, {
+          method: 'PATCH',
+          headers: {'content-type': 'application/json'},
+          body: JSON.stringify({name: 'Bob'}),
+        });
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.eql({
+          id: 1,
+          name: 'Bob',
+          email: 'a@example.com',
+        });
+
+        response = await fetch(`${base}/users/1`, {
+          method: 'PUT',
+          headers: {'content-type': 'application/json'},
+          body: JSON.stringify({name: 'Carol', email: 'c@example.com'}),
+        });
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.eql({
+          id: 1,
+          name: 'Carol',
+          email: 'c@example.com',
+        });
+
+        response = await fetch(`${base}/users/1`, {method: 'DELETE'});
+        expect(response.status).to.equal(204);
+        expect(await response.text()).to.equal('');
+
+        response = await fetch(`${base}/users/1`);
+        expect(response.status).to.equal(404);
+      });
+    });
+  });
+
+  describe('OpenAPI and projections', function () {
+    it('should build model projections with hidden/readOnly exclusions', async function () {
+      const app = new Application({openApi: true});
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      app.defineModel({
+        name: 'user',
+        datasource: 'db',
+        properties: {
+          name: {type: DataType.STRING, required: true},
+          email: {type: DataType.STRING, required: true},
+          password: {type: DataType.STRING, required: true},
+          createdAt: {type: DataType.STRING, default: () => 'now'},
+        },
+        hidden: ['password'],
+        readOnly: ['createdAt'],
+      });
+      await app.build();
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const schemas = builder.getDocumentObjectRef().components.schemas;
+      expect(schemas.user.properties).to.have.all.keys(
+        'id',
+        'name',
+        'email',
+        'createdAt',
+      );
+      expect(schemas.user.required).to.eql(['name', 'email']);
+      expect(schemas.user.properties.createdAt.default).to.equal('now');
+      expect(schemas.user.properties.createdAt.examples).to.eql(['now']);
+      expect(schemas.user.properties.id.examples).to.eql([0]);
+
+      expect(schemas.userInput.properties).to.have.all.keys('name', 'email');
+      expect(schemas.userInput.required).to.eql(['name', 'email']);
+      expect(schemas.userPartialInput.properties).to.have.all.keys(
+        'name',
+        'email',
+      );
+      expect(schemas.userPartialInput).to.not.have.property('required');
+      expect(builder.getDocumentObjectRef().paths).to.eql({});
+    });
+
+    it('should build projections for a data-only model without a resource', async function () {
+      const app = new Application({openApi: true});
+      app.defineModel({
+        name: 'city',
+        properties: {
+          code: {type: DataType.STRING, primaryKey: true},
+          name: {type: DataType.STRING, required: true},
+        },
+      });
+      await app.build();
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const document = builder.getDocumentObjectRef();
+      const schemas = document.components.schemas;
+      expect(schemas.city.properties).to.have.all.keys('code', 'name');
+      expect(schemas.cityInput.properties).to.have.all.keys('name');
+      expect(schemas.cityPartialInput.properties).to.have.all.keys('name');
+      expect(document.paths).to.eql({});
+    });
+
+    it('should snapshot hidden/readOnly arrays after defineModel', async function () {
+      const app = new Application({openApi: true});
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      const hidden = ['password'];
+      const modelDef = {
+        name: 'user',
+        datasource: 'db',
+        properties: {
+          name: DataType.STRING,
+          password: DataType.STRING,
+        },
+        hidden,
+      };
+      app.defineModel(modelDef);
+      hidden.push('name');
+      await app.build();
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const schema = builder.getDocumentObjectRef().components.schemas.user;
+      expect(schema.properties).to.have.property('name');
+      expect(schema.properties).to.not.have.property('password');
+    });
+
+    it('should expose filter as a JSON media type query parameter', async function () {
+      const app = createBasicUserApp({openApi: true});
+      await app.build();
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const document = builder.getDocumentObjectRef();
+      const findOp = document.paths['/users'].get;
+      const filterParam = findOp.parameters.find(p => p.name === 'filter');
+      expect(filterParam).to.not.have.property('schema');
+      expect(filterParam.content).to.have.property('application/json');
+      const filterSchema = filterParam.content['application/json'].schema;
+      expect(filterSchema.type).to.equal('object');
+      expect(filterSchema.properties).to.have.all.keys(
+        'where',
+        'include',
+        'fields',
+        'order',
+        'limit',
+        'skip',
+      );
+
+      const createOp = document.paths['/users'].post;
+      expect(createOp.requestBody).to.eql({
+        required: true,
+        content: {
+          'application/json': {
+            schema: {$ref: '#/components/schemas/userInput'},
+          },
+        },
+      });
+      expect(createOp.responses['201']).to.eql({
+        description: 'Created',
+        content: {
+          'application/json': {
+            schema: {$ref: '#/components/schemas/user'},
+          },
+        },
+      });
+      const findByIdOp = document.paths['/users/{id}'].get;
+      const idParam = findByIdOp.parameters.find(p => p.name === 'id');
+      expect(idParam).to.have.property('schema');
+      expect(idParam.schema).to.eql({type: 'number', examples: [0]});
+      expect(findByIdOp.responses).to.have.all.keys('200', '404');
+    });
+
+    it('should preserve model $refs and compute examples for nested models', async function () {
+      const app = new Application({openApi: true});
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      app.defineModel({
+        name: 'city',
+        datasource: 'db',
+        properties: {name: DataType.STRING},
+      });
+      app.defineModel({
+        name: 'user',
+        datasource: 'db',
+        properties: {
+          name: DataType.STRING,
+          city: {type: DataType.OBJECT, model: 'city'},
+        },
+      });
+      await app.build();
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const schemas = builder.getDocumentObjectRef().components.schemas;
+      expect(schemas.user.properties.city).to.have.property(
+        '$ref',
+        '#/components/schemas/city',
+      );
+      expect(schemas.user.properties.city.examples).to.eql([{id: 0, name: ''}]);
+      expect(schemas.userInput.properties.city).to.have.property(
+        '$ref',
+        '#/components/schemas/cityInput',
+      );
+      expect(schemas.userInput.properties.city.examples).to.eql([{name: ''}]);
+    });
+  });
+
+  describe('OpenAPI document route', function () {
+    it('should not create the document route when openApi is disabled', async function () {
+      const app = createBasicUserApp();
+      await app.build();
+      expect(app.getRouter().container.has(TrieRouterOpenApi)).to.be.false;
+      expect(app.getRouter().container.has(OADocumentBuilder)).to.be.false;
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/openapi.json`);
+        expect(response.status).to.equal(404);
+      });
+    });
+
+    it('should serve the document at /openapi.json without basePath', async function () {
+      const app = createBasicUserApp({basePath: '/api', openApi: true});
+      await app.build();
+      await withServer(app, async base => {
+        let response = await fetch(`${base}/openapi.json`);
+        expect(response.status).to.equal(200);
+        const document = await response.json();
+        expect(document.info).to.eql({
+          title: 'API Documentation',
+          version: '0.0.1',
+        });
+        expect(document.paths).to.have.property('/api/users');
+        expect(document.paths).to.not.have.property('/openapi.json');
+
+        response = await fetch(`${base}/api/openapi.json`);
+        expect(response.status).to.equal(404);
+      });
+    });
+
+    it('should use a custom document path and info', async function () {
+      const app = createBasicUserApp({
+        basePath: '/api',
+        openApi: {
+          path: '/docs.json',
+          info: {title: 'My API', version: '1.0.0'},
+        },
+      });
+      await app.build();
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/docs.json`);
+        expect(response.status).to.equal(200);
+        const document = await response.json();
+        expect(document.info).to.eql({
+          title: 'My API',
+          version: '1.0.0',
+        });
+        expect(document.paths).to.have.property('/api/users');
+        expect(document.paths).to.not.have.property('/docs.json');
+        expect(document.paths).to.not.have.property('/api/docs.json');
+      });
+    });
+  });
+
+  describe('hooks and custom operations', function () {
+    it('should run global preHandler and postHandler on all routes', async function () {
+      const calls = [];
+      const app = new Application({
+        preHandler: () => {
+          calls.push('pre');
+        },
+        postHandler: (ctx, data) => {
+          calls.push('post');
+          return {...data, hooked: true};
+        },
+      });
+      app.defineResource({
+        path: '/health',
+        operations: {
+          check: {
+            method: 'GET',
+            path: '/',
+            handler: () => {
+              calls.push('handler');
+              return {ok: true};
+            },
+          },
+        },
+      });
+      await app.build();
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/health`);
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.eql({ok: true, hooked: true});
+      });
+      expect(calls).to.eql(['pre', 'handler', 'post']);
+    });
+
+    it('should support local hooks, status and description of a custom operation', async function () {
+      const calls = [];
+      const app = new Application();
+      app.defineResource({
+        path: '/health',
+        operations: {
+          check: {
+            method: 'GET',
+            path: '/check',
+            status: 202,
+            description: 'Checks health',
+            preHandler: [
+              () => {
+                calls.push('pre');
+              },
+            ],
+            postHandler: [
+              () => {
+                calls.push('post');
+              },
+            ],
+            handler: () => {
+              calls.push('handler');
+              return {ok: true};
+            },
+          },
+        },
+      });
+      await app.build();
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/health/check`);
+        expect(response.status).to.equal(202);
+        expect(await response.json()).to.eql({ok: true});
+      });
+      expect(calls).to.eql(['pre', 'handler', 'post']);
+    });
+
+    it('should replace a built-in operation by name and allow calling operations.create', async function () {
+      const app = createBasicUserApp(
+        {},
+        {
+          model: 'user',
+          operations: {
+            create: {
+              method: 'POST',
+              path: '/register',
+              status: 201,
+              body: 'user',
+              returns: 'user',
+              handler: async ctx => {
+                const user = await operations.create(ctx);
+                return {...user, registered: true};
+              },
+            },
+          },
+        },
+      );
+      await app.build();
+      await withServer(app, async base => {
+        let response = await fetch(`${base}/users/register`, {
+          method: 'POST',
+          headers: {'content-type': 'application/json'},
+          body: JSON.stringify({name: 'Alice'}),
+        });
+        expect(response.status).to.equal(201);
+        expect(await response.json()).to.eql({
+          id: 1,
+          name: 'Alice',
+          registered: true,
+        });
+
+        response = await fetch(`${base}/users`, {method: 'POST'});
+        expect(response.status).to.equal(404);
+      });
+    });
+
+    it('should apply basePath to a model-less resource', async function () {
+      const app = new Application({basePath: '/api'});
+      app.defineResource({
+        path: '/health',
+        operations: {
+          check: {
+            method: 'GET',
+            path: '/',
+            handler: () => ({ok: true}),
+          },
+        },
+      });
+      await app.build();
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/api/health`);
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.eql({ok: true});
+      });
+    });
+
+    it('should support setRepositoryCtor', function () {
+      class CustomRepository extends Repository {}
+      const app = createBasicUserApp();
+      expect(app.setRepositoryCtor(CustomRepository)).to.equal(app);
+      expect(app.getRepository('user')).to.be.instanceOf(CustomRepository);
+    });
+  });
+
+  describe('autoload', function () {
+    it('should load datasources, models and resources from standard subdirs', async function () {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), 'js-backend-autoload-'),
+      );
+      try {
+        await fs.mkdir(path.join(root, 'datasources'));
+        await fs.mkdir(path.join(root, 'models'));
+        await fs.mkdir(path.join(root, 'resources'));
+        await fs.writeFile(
+          path.join(root, 'datasources', 'db.js'),
+          "export default app => { app.defineDatasource({name: 'db', adapter: 'memory'}); };\n",
+        );
+        await fs.writeFile(
+          path.join(root, 'models', 'user.js'),
+          "export default app => { app.defineModel({name: 'user', datasource: 'db', properties: {name: {type: 'string', required: true}}}); };\n",
+        );
+        await fs.writeFile(
+          path.join(root, 'resources', 'user.js'),
+          "export default app => { app.defineResource({model: 'user', expose: ['find', 'create']}); };\n",
+        );
+        const app = new Application({autoload: root});
+        await app.build();
+        await withServer(app, async base => {
+          const response = await fetch(`${base}/users`, {
+            method: 'POST',
+            headers: {'content-type': 'application/json'},
+            body: JSON.stringify({name: 'Alice'}),
+          });
+          expect(response.status).to.equal(201);
+          expect(await response.json()).to.eql({id: 1, name: 'Alice'});
+
+          const findResponse = await fetch(`${base}/users`);
+          expect(findResponse.status).to.equal(200);
+          expect(await findResponse.json()).to.have.length(1);
+        });
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+
+    it('should skip missing standard subdirs', async function () {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), 'js-backend-autoload-'),
+      );
+      try {
+        await fs.mkdir(path.join(root, 'models'));
+        await fs.writeFile(
+          path.join(root, 'models', 'city.js'),
+          "export default app => { app.defineModel({name: 'city', properties: {name: 'string'}}); };\n",
+        );
+        const app = new Application({autoload: root, openApi: true});
+        await app.build();
+        const builder = app.getRouter().container.get(OADocumentBuilder);
+        const document = builder.getDocumentObjectRef();
+        expect(document.components.schemas).to.have.property('city');
+        expect(document.paths).to.eql({});
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+
+    it('should load explicit directories in fixed order', async function () {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), 'js-backend-autoload-'),
+      );
+      try {
+        const modelsDir = path.join(root, 'm');
+        const resourcesDir = path.join(root, 'r');
+        await fs.mkdir(modelsDir);
+        await fs.mkdir(resourcesDir);
+        await fs.writeFile(
+          path.join(resourcesDir, 'user.js'),
+          "export default app => { app.defineResource({model: 'user', expose: ['find']}); };\n",
+        );
+        await fs.writeFile(
+          path.join(modelsDir, 'user.js'),
+          "export default app => { app.defineDatasource({name: 'db', adapter: 'memory'}); app.defineModel({name: 'user', datasource: 'db'}); };\n",
+        );
+        const app = new Application({
+          autoload: {models: modelsDir, resources: resourcesDir},
+        });
+        await app.build();
+        expect(app.getRouter().container.has(OADocumentBuilder)).to.be.false;
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+
+    it('should reject a missing autoload root or explicit directory', async function () {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), 'js-backend-autoload-'),
+      );
+      try {
+        const missingRoot = new Application({
+          autoload: path.join(root, 'missing-root'),
+        });
+        await expect(missingRoot.build()).to.be.rejectedWith(
+          InvalidArgumentError,
+        );
+        const missingModels = new Application({
+          autoload: {models: path.join(root, 'missing-models')},
+        });
+        await expect(missingModels.build()).to.be.rejectedWith(
+          InvalidArgumentError,
+        );
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+
+    it('should propagate autoload file errors and not mark build as completed', async function () {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), 'js-backend-autoload-'),
+      );
+      try {
+        await fs.mkdir(path.join(root, 'models'));
+        await fs.writeFile(
+          path.join(root, 'models', 'bad.js'),
+          "export default () => { throw new Error('boom'); };\n",
+        );
+        const app = new Application({autoload: root});
+        await expect(app.build()).to.be.rejectedWith('boom');
+        await withServer(app, async base => {
+          const response = await fetch(`${base}/`);
+          expect(response.status).to.equal(500);
+        });
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+  });
+
+  describe('operation references validation', function () {
+    const createApp = operationDef => {
+      const app = new Application();
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      app.defineModel({
+        name: 'user',
+        datasource: 'db',
+        properties: {name: DataType.STRING},
+      });
+      app.defineResource({
+        model: 'user',
+        operations: {activate: operationDef},
+      });
+      return app;
+    };
+
+    it('should accept valid model and partial references', async function () {
+      const app = createApp({
+        method: 'POST',
+        path: '/activate',
+        body: 'userPartial',
+        returns: 'user',
+        query: {
+          filter: {type: DataType.STRING},
+        },
+        handler: () => ({}),
+      });
+      await app.build();
+    });
+
+    it('should reject unknown model references', async function () {
+      const app = createApp({
+        method: 'POST',
+        path: '/activate',
+        body: 'unknown',
+        handler: () => ({}),
+      });
+      await expect(app.build()).to.be.rejectedWith(InvalidArgumentError);
+    });
+
+    it('should reject Partial references in returns and query', async function () {
+      const invalidReturns = createApp({
+        method: 'POST',
+        path: '/activate',
+        returns: 'userPartial',
+        handler: () => ({}),
+      });
+      await expect(invalidReturns.build()).to.be.rejectedWith(
+        InvalidArgumentError,
+      );
+      const invalidQuery = createApp({
+        method: 'GET',
+        path: '/activate',
+        query: {
+          user: {type: DataType.OBJECT, model: 'userPartial'},
+        },
+        handler: () => ({}),
+      });
+      await expect(invalidQuery.build()).to.be.rejectedWith(
+        InvalidArgumentError,
+      );
+    });
+  });
+
+  describe('custom operation schemas', function () {
+    const createOperationApp = (options = {}) => {
+      const app = new Application(options);
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      app.defineModel({
+        name: 'city',
+        datasource: 'db',
+        properties: {
+          name: DataType.STRING,
+          secret: DataType.STRING,
+          createdAt: DataType.STRING,
+        },
+        hidden: ['secret'],
+        readOnly: ['createdAt'],
+      });
+      app.defineModel({
+        name: 'user',
+        datasource: 'db',
+        properties: {
+          name: {type: DataType.STRING, required: true},
+          password: DataType.STRING,
+          createdAt: {type: DataType.STRING, default: () => 'now'},
+          city: {type: DataType.OBJECT, model: 'city'},
+        },
+        hidden: ['password'],
+        readOnly: ['createdAt'],
+      });
+      app.defineResource({
+        model: 'user',
+        path: '/users',
+        expose: ['activate', 'bulk'],
+        operations: {
+          activate: {
+            method: 'POST',
+            path: '/:id/activate',
+            description: 'Activates a user',
+            params: {id: {type: DataType.NUMBER}},
+            query: {
+              filter: {type: DataType.OBJECT},
+              tags: {type: DataType.ARRAY, itemType: DataType.STRING},
+              city: {type: DataType.OBJECT, model: 'city'},
+              dryRun: DataType.BOOLEAN,
+            },
+            body: {
+              name: {type: DataType.STRING, required: true},
+              city: {type: DataType.OBJECT, model: 'city'},
+            },
+            returns: 'user',
+            handler: ctx => ({
+              id: ctx.params.id,
+              name: ctx.body.name,
+              password: 'secret-password',
+              createdAt: 'handler-created-at',
+              city: ctx.body.city,
+              query: ctx.query,
+            }),
+          },
+          bulk: {
+            method: 'PUT',
+            path: '/bulk',
+            body: 'userPartial',
+            returns: ['user'],
+            handler: () => [],
+          },
+        },
+      });
+      return app;
+    };
+
+    it('should compile operation schemas into OpenAPI metadata', async function () {
+      const app = createOperationApp({openApi: true});
+      await app.build();
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const document = builder.getDocumentObjectRef();
+
+      const postOp = document.paths['/users/{id}/activate'].post;
+      expect(postOp.tags).to.eql(['user']);
+      expect(postOp.summary).to.equal('POST /users/:id/activate');
+      expect(postOp.description).to.equal('Activates a user');
+
+      const idParam = postOp.parameters.find(p => p.name === 'id');
+      expect(idParam).to.eql({
+        name: 'id',
+        in: 'path',
+        required: true,
+        schema: {type: 'number', examples: [0]},
+      });
+
+      const filterParam = postOp.parameters.find(p => p.name === 'filter');
+      expect(filterParam).to.not.have.property('schema');
+      expect(filterParam.content['application/json'].schema).to.have.property(
+        'type',
+        'object',
+      );
+
+      const tagsParam = postOp.parameters.find(p => p.name === 'tags');
+      const tagsSchema = tagsParam.content['application/json'].schema;
+      expect(tagsSchema).to.have.property('type', 'array');
+      expect(tagsSchema.items).to.have.property('type', 'string');
+
+      const cityParam = postOp.parameters.find(p => p.name === 'city');
+      expect(cityParam.content['application/json'].schema).to.have.property(
+        '$ref',
+        '#/components/schemas/cityInput',
+      );
+
+      const dryRunParam = postOp.parameters.find(p => p.name === 'dryRun');
+      expect(dryRunParam.schema).to.have.property('type', 'boolean');
+
+      const bodySchema = postOp.requestBody.content['application/json'].schema;
+      expect(postOp.requestBody.required).to.be.true;
+      expect(bodySchema.required).to.eql(['name']);
+      expect(bodySchema.properties.city).to.have.property(
+        '$ref',
+        '#/components/schemas/cityInput',
+      );
+
+      expect(postOp.responses).to.have.all.keys('200');
+      expect(postOp.responses['200'].content['application/json'].schema).to.eql(
+        {$ref: '#/components/schemas/user'},
+      );
+
+      const bulkOp = document.paths['/users/bulk'].put;
+      expect(bulkOp.requestBody.content['application/json'].schema).to.eql({
+        $ref: '#/components/schemas/userPartialInput',
+      });
+      expect(bulkOp.responses['200'].content['application/json'].schema).to.eql(
+        {
+          type: 'array',
+          items: {$ref: '#/components/schemas/user'},
+        },
+      );
+    });
+
+    it('should enforce hidden/readOnly and parse JSON query parameters', async function () {
+      const app = createOperationApp();
+      await app.build();
+      await withServer(app, async base => {
+        const query = new URLSearchParams({
+          dryRun: 'true',
+          tags: JSON.stringify(['news', 'updates']),
+          city: JSON.stringify({
+            name: 'Paris',
+            secret: 'secret-query',
+            createdAt: 'now',
+          }),
+        });
+        const response = await fetch(
+          `${base}/users/7/activate?${query.toString()}`,
+          {
+            method: 'POST',
+            headers: {'content-type': 'application/json'},
+            body: JSON.stringify({
+              name: 'Alice',
+              city: {
+                name: 'Paris',
+                createdAt: 'now',
+                secret: 'secret-city',
+              },
+            }),
+          },
+        );
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.eql({
+          id: 7,
+          name: 'Alice',
+          createdAt: 'handler-created-at',
+          city: {name: 'Paris'},
+          query: {
+            dryRun: true,
+            tags: ['news', 'updates'],
+            city: {name: 'Paris', secret: 'secret-query'},
+          },
+        });
+      });
+    });
+
+    it('should validate custom operation params, body and JSON query', async function () {
+      const app = createOperationApp();
+      await app.build();
+      await withServer(app, async base => {
+        let response = await fetch(`${base}/users/abc/activate`, {
+          method: 'POST',
+          headers: {'content-type': 'application/json'},
+          body: JSON.stringify({name: 'Alice'}),
+        });
+        expect(response.status).to.equal(400);
+
+        response = await fetch(`${base}/users/7/activate`, {
+          method: 'POST',
+          headers: {'content-type': 'application/json'},
+          body: JSON.stringify({}),
+        });
+        expect(response.status).to.equal(400);
+
+        response = await fetch(`${base}/users/7/activate?tags=not-json`, {
+          method: 'POST',
+          headers: {'content-type': 'application/json'},
+          body: JSON.stringify({name: 'Alice'}),
+        });
+        expect(response.status).to.equal(400);
+      });
+    });
+
+    it('should apply the declared status and document a 204 response', async function () {
+      const app = new Application({openApi: true});
+      app.defineResource({
+        path: '/health',
+        expose: ['ping'],
+        operations: {
+          ping: {
+            method: 'POST',
+            path: '/ping',
+            status: 204,
+            handler: () => ({ignored: true}),
+          },
+        },
+      });
+      await app.build();
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const document = builder.getDocumentObjectRef();
+      const operation = document.paths['/health/ping'].post;
+      expect(operation.responses).to.eql({
+        204: {description: 'No Content'},
+      });
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/health/ping`, {method: 'POST'});
+        expect(response.status).to.equal(204);
+        expect(await response.text()).to.equal('');
+      });
+    });
+
+    it('should reject duplicate custom operation routes', async function () {
+      const app = new Application();
+      app.defineResource({
+        path: '/health',
+        expose: ['first', 'second'],
+        operations: {
+          first: {
+            method: 'GET',
+            path: '/check',
+            handler: () => 'first',
+          },
+          second: {
+            method: 'GET',
+            path: '/check',
+            handler: () => 'second',
+          },
+        },
+      });
+      await expect(app.build()).to.be.rejectedWith(
+        InvalidArgumentError,
+        /conflicts/,
+      );
+    });
+  });
+});
