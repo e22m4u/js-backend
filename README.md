@@ -9,7 +9,7 @@ Backend-фреймворк для Node.js с декларативными мод
 - Декларативное описание моделей и REST-ресурсов.
 - Встроенные операции над данными модели.
 - Ресурсы без модели для health, webhooks и других эндпоинтов.
-- Валидация `params`, `query` и `body` через JSON Schema.
+- Валидация `params`, `query` и `body` по объявленным типам.
 - Проекции моделей и OpenAPI документ 3.1.2.
 - Глобальные и локальные хуки `preHandler` и `postHandler`.
 
@@ -19,6 +19,7 @@ Backend-фреймворк для Node.js с декларативными мод
 - [Импорт](#импорт)
 - [Описание](#описание)
 - [Базовый пример](#базовый-пример)
+- [Создание проекта](#создание-проекта)
 - [Адаптеры](#адаптеры)
 - [Автозагрузка](#автозагрузка)
 - [Опции приложения](#опции-приложения)
@@ -68,7 +69,7 @@ const {Application} = require('@e22m4u/js-backend');
 ## Описание
 
 `Application` объединяет декларации источников данных, моделей и ресурсов,
-а затем собирает HTTP-маршруты, JSON Schema, OpenAPI компоненты и валидаторы.
+а затем собирает HTTP-маршруты, валидацию запросов и OpenAPI компоненты.
 
 - **Источник данных** (*Datasource*) - именованная конфигурация подключения
   к базе данных из `@e22m4u/js-repository`.
@@ -137,6 +138,290 @@ server.listen(3000, 'localhost');
 сборки вызовы `defineDatasource`, `defineModel` и `defineResource`
 выбрасывают `InvalidArgumentError`. До завершения `build()` метод
 `handleRequest` возвращает ошибку конфигурации.
+
+## Создание проекта
+
+Проект с автозагрузкой деклараций, двумя моделями, пользовательской операцией,
+OpenAPI документом и Swagger UI создаётся командой:
+
+```bash
+npx @e22m4u/js-backend@latest create my-api
+cd my-api
+npm start
+```
+
+Команда создаёт файлы и устанавливает зависимости. Доступны опции:
+
+- `--no-install` - не устанавливать зависимости;
+- `--force` - разрешить запись в непустой каталог;
+- `--help` - показать справку;
+- `--version` - показать версию пакета.
+
+Если установка не выполнялась, запустите `npm install` в созданном каталоге.
+Swagger UI не входит в `@e22m4u/js-backend`, поэтому подключается отдельно:
+документ публикуется приложением, а статические файлы интерфейса раздаются
+пакетом `swagger-ui-dist` через `@e22m4u/js-http-static-router`.
+
+Содержимое создаваемого `package.json`:
+
+```json
+{
+  "name": "my-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js"
+  },
+  "dependencies": {
+    "@e22m4u/js-backend": "^0.0.1",
+    "@e22m4u/js-http-static-router": "^0.2.5",
+    "swagger-ui-dist": "^5.36.0"
+  }
+}
+```
+
+Структура создаваемого проекта:
+
+```text
+my-api/
+  src/
+    datasources/
+      db.js
+    models/
+      city.js
+      user.js
+    resources/
+      city.js
+      user.js
+  swagger/
+    index.html
+  index.js
+  package.json
+```
+
+Каталог `swagger` не раздаётся как статика: файл `swagger/index.html` явно
+сопоставлен с маршрутом `/docs`, поэтому путь `/swagger` недоступен.
+
+Содержимое `src/datasources/db.js`:
+
+```js
+export default app => {
+  app.defineDatasource({
+    name: 'db',
+    adapter: 'memory',
+  });
+};
+```
+
+Содержимое `src/models/city.js`:
+
+```js
+import {DataType} from '@e22m4u/js-backend';
+
+export default app => {
+  app.defineModel({
+    name: 'city',
+    datasource: 'db',
+    properties: {
+      name: {type: DataType.STRING, required: true},
+    },
+  });
+};
+```
+
+Содержимое `src/models/user.js`:
+
+```js
+import {DataType, RelationType} from '@e22m4u/js-backend';
+
+export default app => {
+  app.defineModel({
+    name: 'user',
+    datasource: 'db',
+    properties: {
+      name: {type: DataType.STRING, required: true},
+      email: {type: DataType.STRING, required: true},
+      password: {type: DataType.STRING, required: true},
+      active: {type: DataType.BOOLEAN, default: true},
+      cityId: DataType.NUMBER,
+      createdAt: {
+        type: DataType.STRING,
+        default: () => new Date().toISOString(),
+      },
+    },
+    relations: {
+      city: {
+        type: RelationType.BELONGS_TO,
+        model: 'city',
+        foreignKey: 'cityId',
+      },
+    },
+    hidden: ['password'],
+    readOnly: ['createdAt'],
+  });
+};
+```
+
+Содержимое `src/resources/city.js`:
+
+```js
+export default app => {
+  app.defineResource({
+    model: 'city',
+    expose: ['find', 'findById', 'count', 'create'],
+  });
+};
+```
+
+Содержимое `src/resources/user.js`:
+
+```js
+import {DataType} from '@e22m4u/js-backend';
+
+export default app => {
+  app.defineResource({
+    model: 'user',
+    expose: [
+      'find',
+      'findById',
+      'count',
+      'create',
+      'patchById',
+      'replaceById',
+      'deleteById',
+      'activate',
+    ],
+    operations: {
+      activate: {
+        method: 'POST',
+        path: '/:id/activate',
+        description: 'Activates a user',
+        params: {id: DataType.NUMBER},
+        returns: 'user',
+        handler: async ctx => {
+          return app
+            .getRepository('user')
+            .patchById(ctx.params.id, {active: true});
+        },
+      },
+    },
+  });
+};
+```
+
+Содержимое `index.js`:
+
+```js
+import http from 'node:http';
+import path from 'node:path';
+import {Application} from '@e22m4u/js-backend';
+import {HttpStaticRouter} from '@e22m4u/js-http-static-router';
+import swaggerUiDist from 'swagger-ui-dist';
+
+const app = new Application({
+  basePath: '/api',
+  openApi: {
+    path: '/openapi.json',
+    info: {title: 'My API', version: '1.0.0'},
+  },
+  autoload: path.join(import.meta.dirname, 'src'),
+});
+
+await app.build();
+
+const staticRouter = new HttpStaticRouter();
+
+staticRouter.defineRoute({
+  remotePath: '/docs',
+  resourcePath: path.join(import.meta.dirname, 'swagger/index.html'),
+});
+
+staticRouter.defineRoute({
+  remotePath: '/docs/assets',
+  resourcePath: swaggerUiDist.getAbsoluteFSPath(),
+});
+
+const server = http.createServer(async (req, res) => {
+  const fileSent = await staticRouter.handleRequest(req, res);
+  if (!fileSent) {
+    await app.handleRequest(req, res);
+  }
+});
+
+const port = Number(process.env.PORT) || 3000;
+
+server.listen(port, 'localhost', () => {
+  console.log(`REST:    http://localhost:${port}/api/users`);
+  console.log(`OpenAPI: http://localhost:${port}/openapi.json`);
+  console.log(`Swagger: http://localhost:${port}/docs`);
+});
+```
+
+Содержимое `swagger/index.html`:
+
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>My API - Swagger UI</title>
+    <link rel="stylesheet" href="/docs/assets/swagger-ui.css" />
+  </head>
+  <body>
+    <div id="swagger-ui"></div>
+    <script src="/docs/assets/swagger-ui-bundle.js"></script>
+    <script src="/docs/assets/swagger-ui-standalone-preset.js"></script>
+    <script>
+      window.onload = () => {
+        window.ui = SwaggerUIBundle({
+          url: '/openapi.json',
+          dom_id: '#swagger-ui',
+          presets: [
+            SwaggerUIBundle.presets.apis,
+            SwaggerUIStandalonePreset,
+          ],
+          layout: 'StandaloneLayout',
+        });
+      };
+    </script>
+  </body>
+</html>
+```
+
+Запуск проекта:
+
+```bash
+npm start
+```
+
+После запуска доступны:
+
+- `http://localhost:3000/api/users` - REST API;
+- `http://localhost:3000/openapi.json` - OpenAPI документ 3.1.2;
+- `http://localhost:3000/docs` - Swagger UI.
+
+Проверка запросами:
+
+```bash
+curl -X POST http://localhost:3000/api/users \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Alice","email":"alice@example.com","password":"secret"}'
+
+curl http://localhost:3000/api/users
+curl http://localhost:3000/api/users/count
+curl --globoff 'http://localhost:3000/api/users?filter={"where":{"name":"Alice"},"include":"city"}'
+```
+
+`index.js` включает OpenAPI документ и собирает приложение до старта
+сервера. Статический маршрутизатор первым обрабатывает `/docs` и
+`/docs/assets`: первый маршрут возвращает страницу Swagger UI, второй
+раздает файлы `swagger-ui-dist`, а остальные запросы передаются в
+`app.handleRequest`. Страница Swagger UI загружает документ по адресу
+`/openapi.json`. Модель `user` скрывает `password` через `hidden` и
+запрещает запись `createdAt` через `readOnly`; связь `city` раскрывается
+параметром `include`.
 
 ## Адаптеры
 
@@ -418,23 +703,26 @@ app.defineResource({
 
 ## Встроенные операции
 
-Ресурс с моделью получает шесть встроенных операций. Значения `{path}`
+Ресурс с моделью получает семь встроенных операций. Значения `{path}`
 в таблице обозначают базовый путь ресурса. При отсутствии `expose`
-публикуются все шесть операций.
+публикуются все семь операций.
 
 | Операция | Метод и путь | Тело | Ответ |
 |---|---|---|---|
 | `find` | `GET {path}` | - | `200`, массив |
 | `findById` | `GET {path}/:id` | - | `200`, `404` |
+| `count` | `GET {path}/count` | - | `200`, `{count: number}` |
 | `create` | `POST {path}` | `userInput` | `201` |
 | `patchById` | `PATCH {path}/:id` | `userPartialInput` | `200`, `404` |
 | `replaceById` | `PUT {path}/:id` | `userInput` | `200`, `404` |
 | `deleteById` | `DELETE {path}/:id` | - | `204`, `404` |
 
 Тело запроса валидируется, а тело запроса и ответ документируются
-по проекциям модели. Отсутствие записи в операциях с идентификатором
-преобразуется в `NotFoundError` со статусом `404`. Ошибки валидации
-параметров, строки запроса и тела возвращаются со статусом `400`.
+по проекциям модели. Операция `count` подсчитывает записи модели и
+возвращает объект с целым полем `count`. Отсутствие записи в операциях
+с идентификатором преобразуется в `NotFoundError` со статусом `404`.
+Ошибки валидации параметров, строки запроса и тела возвращаются со
+статусом `400`.
 
 ### Фильтрация
 
@@ -452,6 +740,18 @@ Bracket-синтаксис `filter[where][id]` и повторяющиеся к�
 
 Строка разбирается как JSON и проверяется на соответствие типу `object`.
 Ошибка разбора или типа возвращает `400`.
+
+Операция `count` не использует `filter`: она принимает query-параметр
+`where` в виде одной JSON-строки с объектом условия:
+
+```http
+GET /users/count?where={"name":"Alice"}
+```
+
+`where` разбирается как JSON и проверяется на соответствие типу `object`;
+ошибка разбора или типа возвращает `400`. В OpenAPI параметр `where`
+описывается через media type `application/json`, а ответ `count` — как
+объект с обязательным целым полем `count`.
 
 ## Проекции и OpenAPI
 
@@ -483,9 +783,11 @@ OpenAPI документ отключен по умолчанию. Включе�
 `basePath`. Маршрут документа не включается в собственный документ.
 OpenAPI документ формируется в формате 3.1.2.
 
-Проекции также регистрируются как именованные JSON Schema. Встроенный
-сервис разбирает JSON-значения query-параметров, приводит типы и
-подставляет значения по умолчанию.
+Встроенный сервис разбирает JSON-значения query-параметров, приводит типы
+и подставляет значения по умолчанию.
+
+Пример подключения Swagger UI к документу `/openapi.json` приведен
+в разделе [Создание проекта](#создание-проекта).
 
 ## Пользовательские операции
 
@@ -668,7 +970,7 @@ app.defineResource({
 
 В примере операция `create` заменяет встроенную операцию и публикуется
 как `POST /users/register`. Логика встроенной операции доступна через
-публичный экспорт `operations`: `find`, `findById`, `create`,
+публичный экспорт `operations`: `find`, `findById`, `count`, `create`,
 `patchById`, `replaceById` и `deleteById`. Каждая функция принимает
 контекст запроса и получает модель из метаданных маршрута, а репозиторий
 из сервис-контейнера. Встроенные обработчики доступны только ресурсам
@@ -721,7 +1023,7 @@ app.defineResource({
   рекурсивно применяется к развёрнутым связям. Даты описываются строками.
 - Тип `any` получает пустой пример и не разбирается как JSON
   в query-параметрах.
-- `filter` и другие query-объекты передаются одной JSON-строкой.
+- `filter`, `where` и другие query-объекты передаются одной JSON-строкой.
   Bracket-синтаксис и повторяющиеся ключи не поддерживаются.
 - Тело `application/x-www-form-urlencoded` поддерживает только карту
   свойств. Корневые ссылки на модели и скалярные типы допускаются
@@ -732,7 +1034,9 @@ app.defineResource({
   включена: глобального выключателя нет. Для пользовательской операции
   проверка определяется объявлением `query` и `body` (группу можно не
   объявлять или использовать тип `any`). Валидация ответов, Swagger UI
-  и авторизация в пакет не входят; авторизация реализуется через хуки.
+  и авторизация в пакет не входят; Swagger UI подключается отдельно
+  по документу OpenAPI (см. [Создание проекта](#создание-проекта));
+  авторизация реализуется через хуки.
 
 ## TypeScript
 

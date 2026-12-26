@@ -21,6 +21,9 @@
   "types": "./src/index.d.ts",
   "module": "./src/index.js",
   "main": "./dist/cjs/index.cjs",
+  "bin": {
+    "js-backend": "./src/cli.js"
+  },
   "exports": {
     "types": "./src/index.d.ts",
     "import": "./src/index.js",
