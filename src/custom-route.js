@@ -2,6 +2,8 @@ import {
   InvalidArgumentError,
   ModelDefinitionUtils,
   PropertiesDefinitionValidator,
+  RelationType,
+  singularize,
 } from '@e22m4u/js-repository';
 
 import {ModelMetaRegistry} from './model-meta-registry.js';
@@ -630,6 +632,40 @@ export function compileRootRefTree(declaration, context, resolveReference) {
 }
 
 /**
+ * Построить дерево ссылок на модель для связи.
+ *
+ * @param {object} relDef
+ * @param {string} relationName
+ * @param {object} value
+ * @param {ModelMetaRegistry} metaRegistry
+ * @returns {object|undefined}
+ */
+function createRelationRefTree(relDef, relationName, value, metaRegistry) {
+  let targetModel = relDef.model;
+  if (!targetModel && relDef.polymorphic) {
+    const discriminator =
+      relDef.discriminator ?? `${singularize(relationName)}Type`;
+    targetModel = value[discriminator];
+  }
+  if (typeof targetModel !== 'string' || !metaRegistry.has(targetModel)) {
+    return undefined;
+  }
+  if (
+    relDef.type === RelationType.HAS_MANY ||
+    relDef.type === RelationType.REFERENCES_MANY
+  ) {
+    return {type: 'array', items: {type: 'model', model: targetModel}};
+  }
+  if (
+    relDef.type === RelationType.BELONGS_TO ||
+    relDef.type === RelationType.HAS_ONE
+  ) {
+    return {type: 'model', model: targetModel};
+  }
+  return undefined;
+}
+
+/**
  * Обработать значение по дереву ссылок на модели.
  *
  * @param {*} value
@@ -668,13 +704,34 @@ function processModelRefTree(value, tree, metaKey, ctx) {
     return value;
   }
   const metaRegistry = ctx.container.get(ModelMetaRegistry);
+  const utils = ctx.container.get(ModelDefinitionUtils);
+  const relationsDef = utils.getRelationsDefinitionInBaseModelHierarchy(
+    tree.model,
+  );
+  const relationTrees = [];
+  for (const [relName, relDef] of Object.entries(relationsDef)) {
+    if (!Object.prototype.hasOwnProperty.call(value, relName)) {
+      continue;
+    }
+    if (!isPlainObject(relDef)) {
+      continue;
+    }
+    const relationTree = createRelationRefTree(
+      relDef,
+      relName,
+      value,
+      metaRegistry,
+    );
+    if (relationTree) {
+      relationTrees.push([relName, relationTree]);
+    }
+  }
   const propertyNames = metaRegistry.get(tree.model)[metaKey];
   if (Array.isArray(propertyNames)) {
     propertyNames.forEach(propertyName => {
       delete value[propertyName];
     });
   }
-  const utils = ctx.container.get(ModelDefinitionUtils);
   const propsDef = utils.getPropertiesDefinitionInBaseModelHierarchy(
     tree.model,
   );
@@ -700,6 +757,17 @@ function processModelRefTree(value, tree, metaKey, ctx) {
         ctx,
       );
     }
+  }
+  for (const [relName, relationTree] of relationTrees) {
+    if (!Object.prototype.hasOwnProperty.call(value, relName)) {
+      continue;
+    }
+    value[relName] = processModelRefTree(
+      value[relName],
+      relationTree,
+      metaKey,
+      ctx,
+    );
   }
   return value;
 }

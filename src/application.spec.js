@@ -9,6 +9,7 @@ import {
   Repository,
   DefinitionRegistry,
   InvalidArgumentError,
+  RelationType,
 } from '@e22m4u/js-repository';
 import {TrieRouterJsonSchema} from '@e22m4u/js-trie-router-json-schema';
 import {
@@ -765,6 +766,284 @@ describe('Application', function () {
 
         response = await fetch(`${base}/users/1`);
         expect(response.status).to.equal(404);
+      });
+    });
+  });
+
+  describe('hidden fields in included relations', function () {
+    const createRelationApp = (options = {}) => {
+      const app = new Application(options);
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      app.defineModel({
+        name: 'user',
+        datasource: 'db',
+        properties: {
+          name: DataType.STRING,
+          password: DataType.STRING,
+          roleId: DataType.NUMBER,
+        },
+        hidden: ['password'],
+      });
+      app.defineModel({
+        name: 'role',
+        datasource: 'db',
+        properties: {name: DataType.STRING},
+        relations: {
+          users: {
+            type: RelationType.HAS_MANY,
+            model: 'user',
+            foreignKey: 'roleId',
+          },
+        },
+      });
+      app.defineModel({
+        name: 'category',
+        datasource: 'db',
+        properties: {
+          name: DataType.STRING,
+          secret: DataType.STRING,
+        },
+        hidden: ['secret'],
+      });
+      app.defineModel({
+        name: 'order',
+        datasource: 'db',
+        properties: {
+          title: DataType.STRING,
+          userId: DataType.NUMBER,
+        },
+        relations: {
+          user: {
+            type: RelationType.BELONGS_TO,
+            model: 'user',
+            foreignKey: 'userId',
+          },
+        },
+      });
+      app.defineModel({
+        name: 'article',
+        datasource: 'db',
+        properties: {
+          title: DataType.STRING,
+          categoryIds: {type: DataType.ARRAY, itemType: DataType.NUMBER},
+        },
+        relations: {
+          categories: {
+            type: RelationType.REFERENCES_MANY,
+            model: 'category',
+            foreignKey: 'categoryIds',
+          },
+        },
+      });
+      app.defineModel({
+        name: 'letter',
+        datasource: 'db',
+        properties: {
+          title: DataType.STRING,
+          secret: DataType.STRING,
+        },
+        hidden: ['secret'],
+      });
+      app.defineModel({
+        name: 'file',
+        datasource: 'db',
+        properties: {
+          name: DataType.STRING,
+          referenceId: DataType.NUMBER,
+          referenceType: DataType.STRING,
+          targetId: DataType.NUMBER,
+          targetModel: DataType.STRING,
+        },
+        relations: {
+          reference: {
+            type: RelationType.BELONGS_TO,
+            polymorphic: true,
+            foreignKey: 'referenceId',
+          },
+          target: {
+            type: RelationType.BELONGS_TO,
+            polymorphic: true,
+            foreignKey: 'targetId',
+            discriminator: 'targetModel',
+          },
+        },
+      });
+      app.defineResource({
+        model: 'order',
+        path: '/orders',
+        expose: ['find', 'findById', 'withUser', 'withUserExplicit'],
+        operations: {
+          withUser: {
+            method: 'GET',
+            path: '/with-user',
+            returns: 'order',
+            handler: async () => {
+              const items = await app
+                .getRepository('order')
+                .find({include: 'user'});
+              return items[0];
+            },
+          },
+          withUserExplicit: {
+            method: 'GET',
+            path: '/with-user-explicit',
+            returns: {
+              title: DataType.STRING,
+              user: {type: DataType.OBJECT, model: 'user'},
+            },
+            handler: async () => {
+              const items = await app
+                .getRepository('order')
+                .find({include: 'user'});
+              return items[0];
+            },
+          },
+        },
+      });
+      app.defineResource({model: 'role', path: '/roles', expose: ['find']});
+      app.defineResource({
+        model: 'article',
+        path: '/articles',
+        expose: ['find'],
+      });
+      app.defineResource({model: 'file', path: '/files', expose: ['find']});
+      return app;
+    };
+
+    it('should strip hidden fields from included belongsTo relations', async function () {
+      const app = createRelationApp();
+      await app.build();
+      const user = await app.getRepository('user').create({
+        name: 'Alice',
+        password: 'secret',
+      });
+      await app.getRepository('order').create({title: 'One', userId: user.id});
+      const filter = encodeURIComponent(JSON.stringify({include: 'user'}));
+      await withServer(app, async base => {
+        for (const url of [
+          `${base}/orders?filter=${filter}`,
+          `${base}/orders/1?filter=${filter}`,
+        ]) {
+          const response = await fetch(url);
+          expect(response.status).to.equal(200);
+          const body = await response.json();
+          const order = Array.isArray(body) ? body[0] : body;
+          expect(order).to.eql({
+            id: 1,
+            title: 'One',
+            userId: 1,
+            user: {id: 1, name: 'Alice'},
+          });
+        }
+      });
+    });
+
+    it('should strip hidden fields from included array relations', async function () {
+      const app = createRelationApp();
+      await app.build();
+      const role = await app.getRepository('role').create({name: 'admin'});
+      await app.getRepository('user').create({
+        name: 'Alice',
+        password: 'secret',
+        roleId: role.id,
+      });
+      await app.getRepository('user').create({
+        name: 'Bob',
+        password: 'secret',
+        roleId: role.id,
+      });
+      const news = await app
+        .getRepository('category')
+        .create({name: 'news', secret: 'secret'});
+      const tech = await app
+        .getRepository('category')
+        .create({name: 'tech', secret: 'secret'});
+      await app.getRepository('article').create({
+        title: 'Post',
+        categoryIds: [news.id, tech.id],
+      });
+      await withServer(app, async base => {
+        let response = await fetch(
+          `${base}/roles?filter=${encodeURIComponent(
+            JSON.stringify({include: 'users'}),
+          )}`,
+        );
+        expect(response.status).to.equal(200);
+        let body = await response.json();
+        expect(body).to.have.length(1);
+        expect(body[0].users).to.eql([
+          {id: 1, name: 'Alice', roleId: 1},
+          {id: 2, name: 'Bob', roleId: 1},
+        ]);
+
+        response = await fetch(
+          `${base}/articles?filter=${encodeURIComponent(
+            JSON.stringify({include: 'categories'}),
+          )}`,
+        );
+        expect(response.status).to.equal(200);
+        body = await response.json();
+        expect(body).to.have.length(1);
+        expect(body[0].categories).to.eql([
+          {id: 1, name: 'news'},
+          {id: 2, name: 'tech'},
+        ]);
+      });
+    });
+
+    it('should strip hidden fields in custom operations with validation on and off', async function () {
+      for (const validation of [true, false]) {
+        const app = createRelationApp({validation});
+        await app.build();
+        const user = await app.getRepository('user').create({
+          name: 'Alice',
+          password: 'secret',
+        });
+        await app
+          .getRepository('order')
+          .create({title: 'One', userId: user.id});
+        await withServer(app, async base => {
+          for (const path of [
+            '/orders/with-user',
+            '/orders/with-user-explicit',
+          ]) {
+            const response = await fetch(`${base}${path}`);
+            expect(response.status).to.equal(200);
+            expect(await response.json()).to.eql({
+              id: 1,
+              title: 'One',
+              userId: 1,
+              user: {id: 1, name: 'Alice'},
+            });
+          }
+        });
+      }
+    });
+
+    it('should strip hidden fields from included polymorphic belongsTo relations', async function () {
+      const app = createRelationApp();
+      await app.build();
+      const letter = await app.getRepository('letter').create({
+        title: 'Hello',
+        secret: 'top-secret',
+      });
+      await app.getRepository('file').create({
+        name: 'file.txt',
+        referenceId: letter.id,
+        referenceType: 'letter',
+        targetId: letter.id,
+        targetModel: 'letter',
+      });
+      const filter = encodeURIComponent(
+        JSON.stringify({include: ['reference', 'target']}),
+      );
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/files?filter=${filter}`);
+        expect(response.status).to.equal(200);
+        const body = await response.json();
+        expect(body).to.have.length(1);
+        expect(body[0].reference).to.eql({id: 1, title: 'Hello'});
+        expect(body[0].target).to.eql({id: 1, title: 'Hello'});
       });
     });
   });
