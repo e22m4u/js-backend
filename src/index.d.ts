@@ -89,6 +89,11 @@ export declare class NotFoundError extends Error {
 
 export declare class Application {
   constructor(options?: ApplicationOptions);
+  /**
+   * Declares a datasource. The `adapter` option selects an adapter by name:
+   * built-in `memory` or an installed external package
+   * `@e22m4u/js-repository-<name>-adapter` (for example `mongodb`).
+   */
   defineDatasource(datasourceDef: DatasourceDefinition): this;
   defineModel(modelDefinition: ModelDefinition): this;
   defineResource(resourceDefinition: ResourceDefinition): this;
