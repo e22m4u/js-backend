@@ -46,28 +46,28 @@ function isPlainObject(value) {
 export function validatePathOption(value, optionName) {
   if (!value || typeof value !== 'string') {
     throw new InvalidArgumentError(
-      'Option "%s" must be a non-empty String, but %v was given.',
+      'Option %v must be a non-empty String, but %v was given.',
       optionName,
       value,
     );
   }
   if (!value.startsWith('/')) {
     throw new InvalidArgumentError(
-      'Option "%s" must start with "/", but %v was given.',
+      'Option %v must start with "/", but %v was given.',
       optionName,
       value,
     );
   }
   if (value.length > 1 && value.endsWith('/')) {
     throw new InvalidArgumentError(
-      'Option "%s" must not have a trailing "/", but %v was given.',
+      'Option %v must not have a trailing "/", but %v was given.',
       optionName,
       value,
     );
   }
   if (value.includes('?') || value.includes('#')) {
     throw new InvalidArgumentError(
-      'Option "%s" must be a path without query or hash, but %v was given.',
+      'Option %v must be a path without query or hash, but %v was given.',
       optionName,
       value,
     );
@@ -116,7 +116,7 @@ function validateHooksOption(value, optionName, operationName) {
   }
   if (!Array.isArray(value)) {
     throw new InvalidArgumentError(
-      'Option "%s" of the operation %v must be a Function or an Array, ' +
+      'Option %v of the operation %v must be a Function or an Array, ' +
         'but %v was given.',
       optionName,
       operationName,
@@ -126,7 +126,7 @@ function validateHooksOption(value, optionName, operationName) {
   value.forEach((hook, index) => {
     if (typeof hook !== 'function') {
       throw new InvalidArgumentError(
-        'Element %d of the option "%s" of the operation %v must be ' +
+        'Element %d of the option %v of the operation %v must be ' +
           'a Function, but %v was given.',
         index,
         optionName,
@@ -155,8 +155,8 @@ function validatePropertyMap(propertyMap, groupName, operationName, container) {
       storageKeys.forEach(storageKey => {
         if (storageKey in propertyDef) {
           throw new InvalidArgumentError(
-            'Option "%s" of the property %v in the operation %v ' +
-              'must not be provided in "%s".',
+            'Option %v of the property %v in the operation %v ' +
+              'must not be provided in %v.',
             storageKey,
             propertyName,
             operationName,
@@ -202,7 +202,7 @@ function validateRootDeclaration(value, optionName, operationName) {
   if (typeof value === 'string') {
     if (!value) {
       throw new InvalidArgumentError(
-        'Option "%s" of the operation %v must be a non-empty String, ' +
+        'Option %v of the operation %v must be a non-empty String, ' +
           'an Object or an Array, but %v was given.',
         optionName,
         operationName,
@@ -221,7 +221,7 @@ function validateRootDeclaration(value, optionName, operationName) {
     }
   }
   throw new InvalidArgumentError(
-    'Option "%s" of the operation %v must be a non-empty String, ' +
+    'Option %v of the operation %v must be a non-empty String, ' +
       'an Object or an Array with a single item, but %v was given.',
     optionName,
     operationName,

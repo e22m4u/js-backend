@@ -261,7 +261,7 @@ function normalizeHooksOption(value, optionName) {
   }
   if (!Array.isArray(value)) {
     throw new InvalidArgumentError(
-      'Option "%s" must be a Function or an Array of Functions, ' +
+      'Option %v must be a Function or an Array of Functions, ' +
         'but %v was given.',
       optionName,
       value,
@@ -270,7 +270,7 @@ function normalizeHooksOption(value, optionName) {
   value.forEach((hook, index) => {
     if (typeof hook !== 'function') {
       throw new InvalidArgumentError(
-        'Element %d of the option "%s" must be a Function, but %v was given.',
+        'Element %d of the option %v must be a Function, but %v was given.',
         index,
         optionName,
         hook,
@@ -467,7 +467,7 @@ function resolveOperationModelReference(
         return {model: baseName, refName: `${baseName}PartialInput`};
       }
       throw new InvalidArgumentError(
-        'Partial model reference %v is not allowed in %s ' +
+        'Partial model reference %v is not allowed in %v ' +
           'of the operation %v.',
         reference,
         context,
@@ -479,7 +479,7 @@ function resolveOperationModelReference(
     return undefined;
   }
   throw new InvalidArgumentError(
-    'Unknown model reference %v in %s of the operation %v.',
+    'Unknown model reference %v in %v of the operation %v.',
     reference,
     context,
     operationLabel,
@@ -1480,7 +1480,7 @@ export class Application {
       const existing = routeKeys.get(key);
       if (existing) {
         throw new InvalidArgumentError(
-          'Route %s %v of the operation %v in the resource %v conflicts ' +
+          'Route %v %v of the operation %v in the resource %v conflicts ' +
             'with the operation %v in the resource %v. Change the route ' +
             'or select the required operation name in expose.',
           method,

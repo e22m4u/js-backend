@@ -14,7 +14,7 @@ export function normalizePropertyList(modelName, optionName, value) {
   }
   if (!Array.isArray(value)) {
     throw new InvalidArgumentError(
-      'Option "%s" of the model %v must be an Array, but %v was given.',
+      'Option %v of the model %v must be an Array, but %v was given.',
       optionName,
       modelName,
       value,
@@ -25,7 +25,7 @@ export function normalizePropertyList(modelName, optionName, value) {
   value.forEach((propertyName, index) => {
     if (!propertyName || typeof propertyName !== 'string') {
       throw new InvalidArgumentError(
-        'Element %d of the option "%s" of the model %v must be ' +
+        'Element %d of the option %v of the model %v must be ' +
           'a non-empty String, but %v was given.',
         index,
         optionName,
@@ -35,7 +35,7 @@ export function normalizePropertyList(modelName, optionName, value) {
     }
     if (seen.has(propertyName)) {
       throw new InvalidArgumentError(
-        'Option "%s" of the model %v has a duplicate property %v.',
+        'Option %v of the model %v has a duplicate property %v.',
         optionName,
         modelName,
         propertyName,

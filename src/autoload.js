@@ -53,8 +53,8 @@ export function validateAutoloadOption(value) {
     }
     if (!dirPath || typeof dirPath !== 'string') {
       throw new InvalidArgumentError(
-        'Option "autoload.%s" must be a non-empty String, but %v was given.',
-        key,
+        'Option %v must be a non-empty String, but %v was given.',
+        `autoload.${key}`,
         dirPath,
       );
     }
@@ -65,19 +65,19 @@ export function validateAutoloadOption(value) {
  * Проверить, что путь существует и является каталогом.
  *
  * @param {string} dirPath
- * @param {string} optionName
+ * @param {string|undefined} optionLabel
  * @returns {Promise<boolean>}
  */
-async function checkDirectory(dirPath, optionName) {
+async function checkDirectory(dirPath, optionLabel) {
   let stat;
   try {
     stat = await fs.stat(dirPath);
   } catch (error) {
     if (error && error.code === 'ENOENT') {
-      if (optionName) {
+      if (optionLabel) {
         throw new InvalidArgumentError(
-          '%s %v does not exist.',
-          optionName,
+          'Option %v must be an existing directory, but %v was given.',
+          optionLabel,
           dirPath,
         );
       }
@@ -86,10 +86,10 @@ async function checkDirectory(dirPath, optionName) {
     throw error;
   }
   if (!stat.isDirectory()) {
-    if (optionName) {
+    if (optionLabel) {
       throw new InvalidArgumentError(
-        '%s %v must be a directory.',
-        optionName,
+        'Option %v must be a directory, but %v was given.',
+        optionLabel,
         dirPath,
       );
     }
@@ -110,7 +110,7 @@ export async function loadAutoload(autoload, app) {
     return;
   }
   if (typeof autoload === 'string') {
-    await checkDirectory(autoload, 'Autoload directory');
+    await checkDirectory(autoload, 'autoload');
     for (const subdir of AUTOLOAD_SUBDIRS) {
       const dirPath = path.join(autoload, subdir);
       const exists = await checkDirectory(dirPath, undefined);
@@ -125,7 +125,7 @@ export async function loadAutoload(autoload, app) {
     if (dirPath === undefined) {
       continue;
     }
-    await checkDirectory(dirPath, `Autoload directory "${subdir}"`);
+    await checkDirectory(dirPath, `autoload.${subdir}`);
     await invokeFromDir(dirPath, app);
   }
 }

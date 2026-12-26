@@ -85,24 +85,24 @@ function validateAutoloadOption(value) {
     }
     if (!dirPath || typeof dirPath !== "string") {
       throw new import_js_repository.InvalidArgumentError(
-        'Option "autoload.%s" must be a non-empty String, but %v was given.',
-        key,
+        "Option %v must be a non-empty String, but %v was given.",
+        `autoload.${key}`,
         dirPath
       );
     }
   }
 }
 __name(validateAutoloadOption, "validateAutoloadOption");
-async function checkDirectory(dirPath, optionName) {
+async function checkDirectory(dirPath, optionLabel) {
   let stat;
   try {
     stat = await import_promises.default.stat(dirPath);
   } catch (error) {
     if (error && error.code === "ENOENT") {
-      if (optionName) {
+      if (optionLabel) {
         throw new import_js_repository.InvalidArgumentError(
-          "%s %v does not exist.",
-          optionName,
+          "Option %v must be an existing directory, but %v was given.",
+          optionLabel,
           dirPath
         );
       }
@@ -111,10 +111,10 @@ async function checkDirectory(dirPath, optionName) {
     throw error;
   }
   if (!stat.isDirectory()) {
-    if (optionName) {
+    if (optionLabel) {
       throw new import_js_repository.InvalidArgumentError(
-        "%s %v must be a directory.",
-        optionName,
+        "Option %v must be a directory, but %v was given.",
+        optionLabel,
         dirPath
       );
     }
@@ -128,7 +128,7 @@ async function loadAutoload(autoload, app) {
     return;
   }
   if (typeof autoload === "string") {
-    await checkDirectory(autoload, "Autoload directory");
+    await checkDirectory(autoload, "autoload");
     for (const subdir of AUTOLOAD_SUBDIRS) {
       const dirPath = import_node_path.default.join(autoload, subdir);
       const exists = await checkDirectory(dirPath, void 0);
@@ -143,7 +143,7 @@ async function loadAutoload(autoload, app) {
     if (dirPath === void 0) {
       continue;
     }
-    await checkDirectory(dirPath, `Autoload directory "${subdir}"`);
+    await checkDirectory(dirPath, `autoload.${subdir}`);
     await (0, import_js_autoload.invokeFromDir)(dirPath, app);
   }
 }
@@ -160,7 +160,7 @@ function normalizePropertyList(modelName, optionName, value) {
   }
   if (!Array.isArray(value)) {
     throw new import_js_repository2.InvalidArgumentError(
-      'Option "%s" of the model %v must be an Array, but %v was given.',
+      "Option %v of the model %v must be an Array, but %v was given.",
       optionName,
       modelName,
       value
@@ -171,7 +171,7 @@ function normalizePropertyList(modelName, optionName, value) {
   value.forEach((propertyName, index) => {
     if (!propertyName || typeof propertyName !== "string") {
       throw new import_js_repository2.InvalidArgumentError(
-        'Element %d of the option "%s" of the model %v must be a non-empty String, but %v was given.',
+        "Element %d of the option %v of the model %v must be a non-empty String, but %v was given.",
         index,
         optionName,
         modelName,
@@ -180,7 +180,7 @@ function normalizePropertyList(modelName, optionName, value) {
     }
     if (seen.has(propertyName)) {
       throw new import_js_repository2.InvalidArgumentError(
-        'Option "%s" of the model %v has a duplicate property %v.',
+        "Option %v of the model %v has a duplicate property %v.",
         optionName,
         modelName,
         propertyName
@@ -261,28 +261,28 @@ __name(isPlainObject, "isPlainObject");
 function validatePathOption(value, optionName) {
   if (!value || typeof value !== "string") {
     throw new import_js_repository3.InvalidArgumentError(
-      'Option "%s" must be a non-empty String, but %v was given.',
+      "Option %v must be a non-empty String, but %v was given.",
       optionName,
       value
     );
   }
   if (!value.startsWith("/")) {
     throw new import_js_repository3.InvalidArgumentError(
-      'Option "%s" must start with "/", but %v was given.',
+      'Option %v must start with "/", but %v was given.',
       optionName,
       value
     );
   }
   if (value.length > 1 && value.endsWith("/")) {
     throw new import_js_repository3.InvalidArgumentError(
-      'Option "%s" must not have a trailing "/", but %v was given.',
+      'Option %v must not have a trailing "/", but %v was given.',
       optionName,
       value
     );
   }
   if (value.includes("?") || value.includes("#")) {
     throw new import_js_repository3.InvalidArgumentError(
-      'Option "%s" must be a path without query or hash, but %v was given.',
+      "Option %v must be a path without query or hash, but %v was given.",
       optionName,
       value
     );
@@ -317,7 +317,7 @@ function validateHooksOption(value, optionName, operationName) {
   }
   if (!Array.isArray(value)) {
     throw new import_js_repository3.InvalidArgumentError(
-      'Option "%s" of the operation %v must be a Function or an Array, but %v was given.',
+      "Option %v of the operation %v must be a Function or an Array, but %v was given.",
       optionName,
       operationName,
       value
@@ -326,7 +326,7 @@ function validateHooksOption(value, optionName, operationName) {
   value.forEach((hook, index) => {
     if (typeof hook !== "function") {
       throw new import_js_repository3.InvalidArgumentError(
-        'Element %d of the option "%s" of the operation %v must be a Function, but %v was given.',
+        "Element %d of the option %v of the operation %v must be a Function, but %v was given.",
         index,
         optionName,
         operationName,
@@ -344,7 +344,7 @@ function validatePropertyMap(propertyMap, groupName, operationName, container) {
       storageKeys.forEach((storageKey) => {
         if (storageKey in propertyDef) {
           throw new import_js_repository3.InvalidArgumentError(
-            'Option "%s" of the property %v in the operation %v must not be provided in "%s".',
+            "Option %v of the property %v in the operation %v must not be provided in %v.",
             storageKey,
             propertyName,
             operationName,
@@ -376,7 +376,7 @@ function validateRootDeclaration(value, optionName, operationName) {
   if (typeof value === "string") {
     if (!value) {
       throw new import_js_repository3.InvalidArgumentError(
-        'Option "%s" of the operation %v must be a non-empty String, an Object or an Array, but %v was given.',
+        "Option %v of the operation %v must be a non-empty String, an Object or an Array, but %v was given.",
         optionName,
         operationName,
         value
@@ -394,7 +394,7 @@ function validateRootDeclaration(value, optionName, operationName) {
     }
   }
   throw new import_js_repository3.InvalidArgumentError(
-    'Option "%s" of the operation %v must be a non-empty String, an Object or an Array with a single item, but %v was given.',
+    "Option %v of the operation %v must be a non-empty String, an Object or an Array with a single item, but %v was given.",
     optionName,
     operationName,
     value
@@ -1412,7 +1412,7 @@ function normalizeHooksOption(value, optionName) {
   }
   if (!Array.isArray(value)) {
     throw new import_js_repository7.InvalidArgumentError(
-      'Option "%s" must be a Function or an Array of Functions, but %v was given.',
+      "Option %v must be a Function or an Array of Functions, but %v was given.",
       optionName,
       value
     );
@@ -1420,7 +1420,7 @@ function normalizeHooksOption(value, optionName) {
   value.forEach((hook, index) => {
     if (typeof hook !== "function") {
       throw new import_js_repository7.InvalidArgumentError(
-        'Element %d of the option "%s" must be a Function, but %v was given.',
+        "Element %d of the option %v must be a Function, but %v was given.",
         index,
         optionName,
         hook
@@ -1541,7 +1541,7 @@ function resolveOperationModelReference(reference, context, definitionRegistry, 
         return { model: baseName, refName: `${baseName}PartialInput` };
       }
       throw new import_js_repository7.InvalidArgumentError(
-        "Partial model reference %v is not allowed in %s of the operation %v.",
+        "Partial model reference %v is not allowed in %v of the operation %v.",
         reference,
         context,
         operationLabel
@@ -1552,7 +1552,7 @@ function resolveOperationModelReference(reference, context, definitionRegistry, 
     return void 0;
   }
   throw new import_js_repository7.InvalidArgumentError(
-    "Unknown model reference %v in %s of the operation %v.",
+    "Unknown model reference %v in %v of the operation %v.",
     reference,
     context,
     operationLabel
@@ -2430,7 +2430,7 @@ var Application = class {
       const existing = routeKeys.get(key);
       if (existing) {
         throw new import_js_repository7.InvalidArgumentError(
-          "Route %s %v of the operation %v in the resource %v conflicts with the operation %v in the resource %v. Change the route or select the required operation name in expose.",
+          "Route %v %v of the operation %v in the resource %v conflicts with the operation %v in the resource %v. Change the route or select the required operation name in expose.",
           method,
           routeDef.path,
           operationName,
