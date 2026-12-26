@@ -1311,7 +1311,6 @@ src/operations/*.js           // handler-ы: модель/репозиторий
 src/utils/build-empty-example.js
 src/utils/build-query-parameter.js
 src/utils/apply-base-path.js
-src/utils/omit.js
 src/utils/pluralize.js        // внутренний хелпер: копия функции из js-repository-mongodb-adapter
 src/errors/not-found-error.js
 src/**/*.spec.js              // спеки рядом с модулями, как в соседних пакетах
