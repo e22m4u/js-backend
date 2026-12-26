@@ -1412,19 +1412,6 @@ function normalizeBasePathOption(value) {
   return normalized === "/" ? "" : normalized;
 }
 __name(normalizeBasePathOption, "normalizeBasePathOption");
-function normalizeValidationOption(value) {
-  if (value === void 0) {
-    return true;
-  }
-  if (typeof value !== "boolean") {
-    throw new import_js_repository7.InvalidArgumentError(
-      'Option "validation" must be a Boolean, but %v was given.',
-      value
-    );
-  }
-  return value;
-}
-__name(normalizeValidationOption, "normalizeValidationOption");
 function normalizeOpenApiOption(value) {
   if (value === void 0 || value === false) {
     return { enabled: false, path: "/openapi.json", document: void 0 };
@@ -1756,13 +1743,6 @@ var Application = class {
    */
   _basePath = "";
   /**
-   * Validation enabled flag.
-   *
-   * @type {boolean}
-   * @private
-   */
-  _validation = true;
-  /**
    * OpenAPI options.
    *
    * @type {{enabled: boolean, path: string, document: object|undefined}}
@@ -1820,7 +1800,6 @@ var Application = class {
       );
     }
     const basePath = normalizeBasePathOption(options.basePath);
-    const validation = normalizeValidationOption(options.validation);
     const openApi = normalizeOpenApiOption(options.openApi);
     const preHandlers = normalizeHooksOption(options.preHandler, "preHandler");
     const postHandlers = normalizeHooksOption(
@@ -1829,7 +1808,6 @@ var Application = class {
     );
     validateAutoloadOption(options.autoload);
     this._basePath = basePath;
-    this._validation = validation;
     this._openApi = openApi;
     this._autoload = options.autoload;
     this._router = new import_js_trie_router.TrieRouter();
@@ -1847,7 +1825,7 @@ var Application = class {
     postHandlers.forEach((hook) => {
       this._router.addHook(import_js_trie_router.RouterHookType.POST_HANDLER, hook);
     });
-    if (validation && !this._container.has(import_js_trie_router_json_schema.TrieRouterJsonSchema)) {
+    if (!this._container.has(import_js_trie_router_json_schema.TrieRouterJsonSchema)) {
       this._container.use(import_js_trie_router_json_schema.TrieRouterJsonSchema);
     }
     if (openApi.enabled && !this._container.has(import_js_trie_router_openapi.TrieRouterOpenApi)) {
@@ -2177,7 +2155,7 @@ var Application = class {
    * @private
    */
   _applyBuildPlan(plan) {
-    if (this._validation && this._container.has(import_js_trie_router_json_schema.TrieRouterJsonSchema)) {
+    if (this._container.has(import_js_trie_router_json_schema.TrieRouterJsonSchema)) {
       const validator = this._container.get(import_js_trie_router_json_schema.TrieRouterJsonSchema);
       plan.schemas.forEach((schemaDef) => {
         validator.defineSchema({ $id: schemaDef.id, ...schemaDef.schema });
@@ -2722,11 +2700,9 @@ var Application = class {
       spec.status
     );
     const meta = { resource: this._createResourceMeta(resource) };
-    if (this._validation) {
-      const jsonSchema = this._createBuiltinJsonSchema(modelInfo, spec);
-      if (jsonSchema) {
-        meta.jsonSchema = jsonSchema;
-      }
+    const builtinJsonSchema = this._createBuiltinJsonSchema(modelInfo, spec);
+    if (builtinJsonSchema) {
+      meta.jsonSchema = builtinJsonSchema;
     }
     if (this._openApi.enabled) {
       const openApi = this._createBuiltinOpenApiOperation(
@@ -2875,20 +2851,18 @@ var Application = class {
       operationDef.status
     );
     const meta = { resource: this._createResourceMeta(resource) };
-    if (this._validation) {
-      const jsonSchema = {};
-      if (schemas.paramsSchema) {
-        jsonSchema.params = schemas.paramsSchema;
-      }
-      if (schemas.querySchema) {
-        jsonSchema.query = schemas.querySchema;
-      }
-      if (schemas.bodySchema) {
-        jsonSchema.body = schemas.bodySchema;
-      }
-      if (Object.keys(jsonSchema).length > 0) {
-        meta.jsonSchema = jsonSchema;
-      }
+    const jsonSchema = {};
+    if (schemas.paramsSchema) {
+      jsonSchema.params = schemas.paramsSchema;
+    }
+    if (schemas.querySchema) {
+      jsonSchema.query = schemas.querySchema;
+    }
+    if (schemas.bodySchema) {
+      jsonSchema.body = schemas.bodySchema;
+    }
+    if (Object.keys(jsonSchema).length > 0) {
+      meta.jsonSchema = jsonSchema;
     }
     if (this._openApi.enabled) {
       meta.openApi = this._createCustomOpenApiOperation(

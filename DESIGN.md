@@ -22,7 +22,7 @@
   встроенных REST-маршрутов;
 - строит из каждой объявленной модели три REST-проекции (`user`,
   `userInput`, `userPartialInput`) и регистрирует их как OpenAPI-компоненты
-  (при включённом OpenAPI) и именованные JSON Schema (при активной валидации);
+  (при включённом OpenAPI) и именованные JSON Schema;
 - формирует для каждого маршрута `meta.jsonSchema` и, при включённом OpenAPI,
   `meta.openApi`, чтобы встроенные сервисы роутера выполнили валидацию и
   документацию;
@@ -264,7 +264,6 @@ new Application({
                        //   true — '/openapi.json'
                        //   path — абсолютный адрес документа, не префиксуется
                        //          basePath; по умолчанию '/openapi.json'
-  validation: true,    // false — валидация запросов отключена
   preHandler: [],      // глобальные хуки роутера; функция или массив функций
   postHandler: [],     // регистрируются через TrieRouter.addHook для всех маршрутов
   autoload: undefined, // путь к каталогу или {datasources?, models?, resources?}
@@ -306,9 +305,9 @@ autoload: {
   немодельные) по правилам `js-trie-router`; локальные хуки задаются в
   операции и передаются в `RouteDefinition` для `router.defineRoute` (п. 10);
 - в конструкторе регистрируются встроенные сервисы: `TrieRouterJsonSchema`
-  (при включённой валидации) и `TrieRouterOpenApi` (только при включённом
-  `openApi`); оба подписываются на `ON_DEFINE_ROUTE` и должны быть
-  зарегистрированы **до** `build()` — поэтому wiring спрятан внутри пакета;
+  и `TrieRouterOpenApi` (только при включённом `openApi`); оба
+  подписываются на `ON_DEFINE_ROUTE` и должны быть зарегистрированы **до**
+  `build()` — поэтому wiring спрятан внутри пакета;
 - декларации `defineDatasource`/`defineModel`/`defineResource` накапливаются
   до `build()`; `build()` асинхронно загружает `autoload` (если задан),
   затем проверяет конфигурацию, генерирует схемы, регистрирует компоненты
@@ -398,9 +397,9 @@ app.handleRequest(req, res) // привязан к экземпляру; вст�
 `app.getRepository(name)` (если у неё есть `datasource`), связи и `include`, а
 также как ссылка в `properties` другой модели и в `body`/`query`/`returns`
 операций любого ресурса (включая ресурсы без модели). Проекции строятся для
-всех объявленных моделей: при включённом OpenAPI её три компонента
-регистрируются в `build()` как компоненты документа, а при активной
-валидации — как именованные JSON Schema (п. 8). Это аналог `public: false` из
+всех объявленных моделей: её три компонента регистрируются в `build()` как
+именованные JSON Schema, а при включённом OpenAPI — ещё и как компоненты
+документа (п. 8). Это аналог `public: false` из
 LoopBack 3: отсутствие `defineResource` убирает только HTTP-маршруты.
 
 ```js
@@ -619,17 +618,16 @@ Bracket-синтаксис (`?filter[where][id]=1`) не поддерживае�
 `operations.find(ctx)` из пользовательской операции, если её
 `meta.jsonSchema.query` объявляет `filter`.
 
-При `validation: false` JSON-разбор и AJV-валидация `query` отключены, и
-handler получает исходное значение. Внутренний локальный хук
-`removeReadOnly` также получает уже разобранные значения: при
-`validation: false` JSON-строки не разбираются, поэтому `readOnly`-свойства
-внутри вложенных query-объектов не вырезаются.
+JSON-разбор и AJV-валидация `query` выполняются для всех объявленных
+query-параметров; внутренний локальный хук `removeReadOnly` получает уже
+разобранные значения, поэтому `readOnly`-свойства внутри вложенных
+query-объектов вырезаются.
 `Repository.find`/memory-адаптер не проверяют тип `filter` централизованно:
 `*ClauseTool` проверяет уже `where`
 внутри объектного фильтра, а не-объектная строка может быть
 проигнорирована. Поэтому гарантированный `400` по невалидному `filter` даёт
-только включённая валидация `TrieRouterJsonSchema`; ошибки аргументов
-репозитория остаются `InvalidArgumentError` без `statusCode` (`500`).
+`TrieRouterJsonSchema`; ошибки аргументов репозитория остаются
+`InvalidArgumentError` без `statusCode` (`500`).
 
 Внутренние локальные хуки маршрута, добавляемые пакетом: `removeReadOnly` в
 `preHandler` и `stripHidden` в `postHandler` (п. 8); это обычные локальные
@@ -639,10 +637,10 @@ handler получает исходное значение. Внутренний
 ## 8. Проекции, схемы и примеры
 
 Три проекции строятся для каждой модели, объявленной через `defineModel`,
-независимо от наличия `defineResource`, `datasource` и ссылок. При
-включённом OpenAPI они регистрируются как три OpenAPI-компонента; при
-активной валидации — как именованные JSON Schema через
-`TrieRouterJsonSchema.defineSchema` (п. 10). Для data-only модели (без
+независимо от наличия `defineResource`, `datasource` и ссылок. Они всегда
+регистрируются как именованные JSON Schema через
+`TrieRouterJsonSchema.defineSchema`, а при включённом OpenAPI — как три
+OpenAPI-компонента (п. 10). Для data-only модели (без
 `datasource`) состав тот же:
 
 | Компонент | Состав | Где используется |
@@ -985,10 +983,8 @@ cities: {type: DataType.ARRAY, itemType: DataType.OBJECT, itemModel: 'city'}
 обёртка `content['application/json'].schema` появляется только в
 `meta.openApi`.
 
-`any` (схема `{}`) и `validation: false` — исключения: у `any`
-`parseJsonParameters` не видит `object`/`array` и оставляет значение строкой;
-при `validation: false` встроенный разбор query отключён, и хендлер получает
-исходную строку.
+`any` (схема `{}`) — исключение: у `any` `parseJsonParameters` не видит
+`object`/`array` и оставляет значение строкой.
 
 `path` операции — строка, начинающаяся с `/`, без завершающего `/`
 (исключение — `/`), относительно `path` ресурса. `required` для всех
@@ -1243,10 +1239,9 @@ app.defineResource({
   встроенной валидации как `400` с перечнем нарушений;
 - ошибки `filter` (невалидный JSON, несоответствие схеме `object`/`array`)
   приходят от `TrieRouterJsonSchema` в общем потоке валидации `query` как
-  `400`; handler-ы `filter` не проверяют. При `validation: false` ошибки
-  аргументов `js-repository` остаются `InvalidArgumentError` без `statusCode`
-  (`500`), а memory-адаптер может проигнорировать не-объектный `filter`
-  (п. 7, 14);
+  `400`; handler-ы `filter` не проверяют. Ошибки аргументов `js-repository`
+  вне валидации `filter` остаются `InvalidArgumentError` без `statusCode`
+  (`500`) (п. 7, 14);
 - `InvalidArgumentError` при `defineModel` — локальные ошибки декларации:
   неверная форма `hidden`/`readOnly` (не массив, не строка, пустое имя,
   дубликат), а также ошибки определения модели, которые бросает
@@ -1475,29 +1470,27 @@ npm-зависимостей.
   должен вызывать `app.define*` внутри default-функции, а не на уровне
   модуля — Node кеширует загруженные модули, поэтому модульные побочные
   эффекты не должны быть источником деклараций.
-- **Валидация и документ опциональны**: при отсутствии `openApi` или
+- **OpenAPI документ опционален**: при отсутствии `openApi` или
   `openApi: false` документ не формируется, `TrieRouterOpenApi` не
   регистрируется, `/openapi.json` не создаётся и `build()` не обращается к
   `OADocumentBuilder`. При `openApi: true` документ доступен по
   `/openapi.json`; объект `{info?, path?}` переопределяет адрес документа
   (`path` абсолютный, начинается с `/`, `basePath` к нему не применяется).
-  При `validation: false` или отсутствии `TrieRouterJsonSchema` `build()` не
-  вызывает `defineSchema` и не выполняет JSON-разбор `query`; маршруты при
-  этом работают, но без документа и/или валидации, а query-объекты/массивы
-  приходят в хендлер исходными строками.
+  Валидация запросов при этом всегда включена: `TrieRouterJsonSchema`
+  регистрируется в конструкторе, `build()` вызывает `defineSchema` и
+  выполняет JSON-разбор `query` независимо от `openApi`.
 - **`filter` валидируется только `TrieRouterJsonSchema`**: handler-ы
   встроенных операций не вызывают `*ClauseTool` и не проверяют `filter`.
-  При `validation: false` JSON-разбор `query` отключён, и в handler приходит
-  исходное значение; `Repository.find`/memory-адаптер тип `filter`
+  JSON-разбор `query` выполняется всегда, поэтому в handler приходит уже
+  разобранное значение; `Repository.find`/memory-адаптер тип `filter`
   централизованно не проверяют (не-объектная строка может быть
   проигнорирована). Ошибка аргументов репозитория — `InvalidArgumentError`
   без `statusCode` (`500`), а не `400`; гарантированный `400` по
-  невалидному `filter` даёт только включённая валидация
-  `TrieRouterJsonSchema`.
+  невалидному `filter` даёт валидация `TrieRouterJsonSchema`.
 - **Модель не публикует маршруты сама по себе**: модель без
   `defineResource` не создаёт HTTP-маршрутов, но её проекции (OpenAPI-
-  компоненты при включённом `openApi` и именованные JSON Schema при активной
-  валидации) строятся для всех объявленных моделей, включая data-only (без
+  компоненты при включённом `openApi` и именованные JSON Schema) строятся
+  для всех объявленных моделей, включая data-only (без
   `datasource`). `defineResource` нужен только для публикации маршрутов.
   Ресурс с `model` без `expose` публикует все шесть встроенных операций и
   все объявленные `operations`, включая `deleteById`/`replaceById`; массив
@@ -1596,7 +1589,7 @@ npm-зависимостей.
 | 1 | `package.json` с `@e22m4u/js-autoload`, каркас `Application` (wiring, `defineDatasource`/`defineModel`/`defineResource`, асинхронный `build()` с внутренней автозагрузкой, `handleRequest`, `getRouter`, `getRepository`), `hidden`/`readOnly` в `defineModel` через `ModelMetaRegistry` (без наследования `base`), `src/utils/pluralize.js` с тестами (локальная копия, без npm-зависимости) и `defineResource` с необязательной моделью, путём по умолчанию `'/' + pluralize(model)` и локальной проверкой `path`/`expose`/`operations`, `openApi` по умолчанию выключен (маршрут документа только при включённой опции, путь из `openApi.path`), встроенные `find`/`findById`/`create`, проекции через `JsonSchemaGenerator.genSchema`, общий хелпер query-параметра (скаляр → `schema`, object/array → `content['application/json'].schema`) |
 | 2 | `patchById`/`replaceById`/`deleteById`, `filter` как JSON-строка в `meta.jsonSchema.query` (разбор и валидация через `TrieRouterJsonSchema`, без проверки в handler-ах), маппинг `404`, рантайм `hidden`/`readOnly` (компоненты, output/input, включая JSON-разобранные query-объекты), проверка имён `hidden`/`readOnly` в `build()` по эффективному набору свойств |
 | 3 | `src/operations` как публичный экспорт `operations` (handler-ы самодостаточны в части модели/репозитория/`404`: `meta.resource = {model, path}` для всех маршрутов ресурса; `filter` не проверяют), `ResourceRegistry`, локальные ошибки `expose`/`operations`, локальные `preHandler`/`postHandler` операции в `RouteDefinition`, внутренние локальные хуки `removeReadOnly`/`stripHidden`, глобальные `preHandler`/`postHandler` через `TrieRouter.addHook` |
-| 4 | `operations` ресурса: валидатор декларации (`params`/`query`/`body`/`returns`/`status`/`preHandler`/`postHandler`), `expose` по умолчанию «все допустимые операции», подмена встроенных операций по имени (явный вызов `operations.<name>(ctx)`), ресурс без модели (немодельные операции), query-объекты/массивы и ссылки на модели в `query` (JSON-строка, OpenAPI `content['application/json']`, `Partial` запрещён), проверка дубликатов `method` + нормализованного полного пути в плане `build()` до мутаций (`js-trie-router` — страховка), `ResourceSchemaGenerator`, регистрация проекций всех объявленных моделей (включая data-only) в `build()` — OpenAPI-компоненты при включённом `openApi`, именованные JSON Schema через `TrieRouterJsonSchema.defineSchema` при активной валидации, — без замыкания ссылок, компиляция в `meta`, примеры в OpenAPI; тесты на путь документа и отключённый `openApi` |
+| 4 | `operations` ресурса: валидатор декларации (`params`/`query`/`body`/`returns`/`status`/`preHandler`/`postHandler`), `expose` по умолчанию «все допустимые операции», подмена встроенных операций по имени (явный вызов `operations.<name>(ctx)`), ресурс без модели (немодельные операции), query-объекты/массивы и ссылки на модели в `query` (JSON-строка, OpenAPI `content['application/json']`, `Partial` запрещён), проверка дубликатов `method` + нормализованного полного пути в плане `build()` до мутаций (`js-trie-router` — страховка), `ResourceSchemaGenerator`, регистрация проекций всех объявленных моделей (включая data-only) в `build()` — OpenAPI-компоненты при включённом `openApi`, именованные JSON Schema через `TrieRouterJsonSchema.defineSchema` — без замыкания ссылок, компиляция в `meta`, примеры в OpenAPI; тесты на путь документа и отключённый `openApi` |
 | 5 | `README.md` по этому документу, `.d.ts`, пример запуска на `localhost:3000` с `await app.build()`, `autoload` и `http.createServer(app.handleRequest)`; примеры импорта `operations` и локальных/глобальных хуков |
 | 6 | Перед релизом: публичные методы генерации схемы из карты свойств в `js-repository-json-schema` и валидации карты свойств в `js-repository`, перевод `js-backend` с приватных `_mapPropertyToSchema`/`_validateProperty` |
 
@@ -1623,7 +1616,7 @@ npm-зависимостей.
    Модель без `datasource` — data-only: нет репозитория и встроенных
    операций; модель без `defineResource` не публикует маршруты, но может
    иметь репозиторий. Проекции (OpenAPI-компоненты при включённом `openApi`
-   и именованные JSON Schema при активной валидации) строятся для всех
+   и именованные JSON Schema) строятся для всех
    объявленных моделей, включая data-only; замыкание ссылок не
    используется. Ресурс без модели содержит только непустой `operations`,
    требует `path`, не имеет встроенных операций и собственных компонентов.
@@ -1685,7 +1678,11 @@ npm-зависимостей.
     путь всегда начинается с `/`.
 17. `filter` встроенных операций валидируется только
     `TrieRouterJsonSchema` (JSON-разбор + AJV → `400`); handler-ы не вызывают
-    `*ClauseTool`. При `validation: false` действует проверка аргументов
-    `js-repository` (`InvalidArgumentError` без `statusCode` → `500`), а
-    memory-адаптер может проигнорировать не-объектный `filter`.
+    `*ClauseTool`; memory-адаптер может проигнорировать не-объектный
+    `filter`.
+18. Валидация запросов всегда включена: опции `validation` нет,
+    `TrieRouterJsonSchema` регистрируется в конструкторе, `meta.jsonSchema`
+    и именованные JSON Schema формируются в `build()` безусловно. Отказ от
+    проверки возможен только на уровне декларации пользовательской
+    операции: не объявлять `query`/`body` или использовать тип `any`.
 

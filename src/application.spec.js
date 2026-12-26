@@ -91,13 +91,6 @@ describe('Application', function () {
       expect(() => new Application({basePath: '/api/'})).to.not.throw();
     });
 
-    it('should validate the option "validation"', function () {
-      expect(() => new Application({validation: 'true'})).to.throw(
-        InvalidArgumentError,
-      );
-      expect(() => new Application({validation: false})).to.not.throw();
-    });
-
     it('should validate the option "openApi"', function () {
       expect(() => new Application({openApi: 'true'})).to.throw(
         InvalidArgumentError,
@@ -148,14 +141,9 @@ describe('Application', function () {
       expect(() => new Application({postHandler: [() => {}]})).to.not.throw();
     });
 
-    it('should register TrieRouterJsonSchema only when validation is enabled', function () {
-      const appWithValidation = new Application();
-      expect(appWithValidation.getRouter().container.has(TrieRouterJsonSchema))
-        .to.be.true;
-      const appWithoutValidation = new Application({validation: false});
-      expect(
-        appWithoutValidation.getRouter().container.has(TrieRouterJsonSchema),
-      ).to.be.false;
+    it('should register TrieRouterJsonSchema', function () {
+      const app = new Application();
+      expect(app.getRouter().container.has(TrieRouterJsonSchema)).to.be.true;
     });
 
     it('should register OpenAPI services only when openApi is enabled', function () {
@@ -771,8 +759,8 @@ describe('Application', function () {
   });
 
   describe('hidden fields in included relations', function () {
-    const createRelationApp = (options = {}) => {
-      const app = new Application(options);
+    const createRelationApp = () => {
+      const app = new Application();
       app.defineDatasource({name: 'db', adapter: 'memory'});
       app.defineModel({
         name: 'user',
@@ -991,33 +979,29 @@ describe('Application', function () {
       });
     });
 
-    it('should strip hidden fields in custom operations with validation on and off', async function () {
-      for (const validation of [true, false]) {
-        const app = createRelationApp({validation});
-        await app.build();
-        const user = await app.getRepository('user').create({
-          name: 'Alice',
-          password: 'secret',
-        });
-        await app
-          .getRepository('order')
-          .create({title: 'One', userId: user.id});
-        await withServer(app, async base => {
-          for (const path of [
-            '/orders/with-user',
-            '/orders/with-user-explicit',
-          ]) {
-            const response = await fetch(`${base}${path}`);
-            expect(response.status).to.equal(200);
-            expect(await response.json()).to.eql({
-              id: 1,
-              title: 'One',
-              userId: 1,
-              user: {id: 1, name: 'Alice'},
-            });
-          }
-        });
-      }
+    it('should strip hidden fields in custom operations', async function () {
+      const app = createRelationApp();
+      await app.build();
+      const user = await app.getRepository('user').create({
+        name: 'Alice',
+        password: 'secret',
+      });
+      await app.getRepository('order').create({title: 'One', userId: user.id});
+      await withServer(app, async base => {
+        for (const path of [
+          '/orders/with-user',
+          '/orders/with-user-explicit',
+        ]) {
+          const response = await fetch(`${base}${path}`);
+          expect(response.status).to.equal(200);
+          expect(await response.json()).to.eql({
+            id: 1,
+            title: 'One',
+            userId: 1,
+            user: {id: 1, name: 'Alice'},
+          });
+        }
+      });
     });
 
     it('should strip hidden fields from included polymorphic belongsTo relations', async function () {

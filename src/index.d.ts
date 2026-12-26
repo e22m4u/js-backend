@@ -60,7 +60,6 @@ export type ApplicationOptions = {
         info?: Record<string, unknown>;
         path?: string;
       };
-  validation?: boolean;
   preHandler?: OperationHook | OperationHook[];
   postHandler?: OperationHook | OperationHook[];
   autoload?:

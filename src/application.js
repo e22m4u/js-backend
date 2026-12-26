@@ -189,25 +189,6 @@ function normalizeBasePathOption(value) {
 }
 
 /**
- * Нормализовать опцию validation.
- *
- * @param {*} value
- * @returns {boolean}
- */
-function normalizeValidationOption(value) {
-  if (value === undefined) {
-    return true;
-  }
-  if (typeof value !== 'boolean') {
-    throw new InvalidArgumentError(
-      'Option "validation" must be a Boolean, but %v was given.',
-      value,
-    );
-  }
-  return value;
-}
-
-/**
  * Нормализовать опцию openApi.
  *
  * @param {*} value
@@ -693,14 +674,6 @@ export class Application {
   _basePath = '';
 
   /**
-   * Validation enabled flag.
-   *
-   * @type {boolean}
-   * @private
-   */
-  _validation = true;
-
-  /**
    * OpenAPI options.
    *
    * @type {{enabled: boolean, path: string, document: object|undefined}}
@@ -764,7 +737,6 @@ export class Application {
       );
     }
     const basePath = normalizeBasePathOption(options.basePath);
-    const validation = normalizeValidationOption(options.validation);
     const openApi = normalizeOpenApiOption(options.openApi);
     const preHandlers = normalizeHooksOption(options.preHandler, 'preHandler');
     const postHandlers = normalizeHooksOption(
@@ -774,7 +746,6 @@ export class Application {
     validateAutoloadOption(options.autoload);
 
     this._basePath = basePath;
-    this._validation = validation;
     this._openApi = openApi;
     this._autoload = options.autoload;
 
@@ -795,7 +766,7 @@ export class Application {
       this._router.addHook(RouterHookType.POST_HANDLER, hook);
     });
 
-    if (validation && !this._container.has(TrieRouterJsonSchema)) {
+    if (!this._container.has(TrieRouterJsonSchema)) {
       this._container.use(TrieRouterJsonSchema);
     }
     if (openApi.enabled && !this._container.has(TrieRouterOpenApi)) {
@@ -1157,7 +1128,7 @@ export class Application {
    * @private
    */
   _applyBuildPlan(plan) {
-    if (this._validation && this._container.has(TrieRouterJsonSchema)) {
+    if (this._container.has(TrieRouterJsonSchema)) {
       const validator = this._container.get(TrieRouterJsonSchema);
       plan.schemas.forEach(schemaDef => {
         validator.defineSchema({$id: schemaDef.id, ...schemaDef.schema});
@@ -1741,11 +1712,9 @@ export class Application {
       spec.status,
     );
     const meta = {resource: this._createResourceMeta(resource)};
-    if (this._validation) {
-      const jsonSchema = this._createBuiltinJsonSchema(modelInfo, spec);
-      if (jsonSchema) {
-        meta.jsonSchema = jsonSchema;
-      }
+    const builtinJsonSchema = this._createBuiltinJsonSchema(modelInfo, spec);
+    if (builtinJsonSchema) {
+      meta.jsonSchema = builtinJsonSchema;
     }
     if (this._openApi.enabled) {
       const openApi = this._createBuiltinOpenApiOperation(
@@ -1915,20 +1884,18 @@ export class Application {
       operationDef.status,
     );
     const meta = {resource: this._createResourceMeta(resource)};
-    if (this._validation) {
-      const jsonSchema = {};
-      if (schemas.paramsSchema) {
-        jsonSchema.params = schemas.paramsSchema;
-      }
-      if (schemas.querySchema) {
-        jsonSchema.query = schemas.querySchema;
-      }
-      if (schemas.bodySchema) {
-        jsonSchema.body = schemas.bodySchema;
-      }
-      if (Object.keys(jsonSchema).length > 0) {
-        meta.jsonSchema = jsonSchema;
-      }
+    const jsonSchema = {};
+    if (schemas.paramsSchema) {
+      jsonSchema.params = schemas.paramsSchema;
+    }
+    if (schemas.querySchema) {
+      jsonSchema.query = schemas.querySchema;
+    }
+    if (schemas.bodySchema) {
+      jsonSchema.body = schemas.bodySchema;
+    }
+    if (Object.keys(jsonSchema).length > 0) {
+      meta.jsonSchema = jsonSchema;
     }
     if (this._openApi.enabled) {
       meta.openApi = this._createCustomOpenApiOperation(
