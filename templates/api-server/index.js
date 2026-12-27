@@ -2,7 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import {Application} from '@e22m4u/js-backend';
 import {HttpStaticRouter} from '@e22m4u/js-http-static-router';
-import swaggerUiDist from 'swagger-ui-dist';
+import getSwaggerUiPath from 'swagger-ui-dist/absolute-path.js';
 import packageJson from './package.json' with {type: 'json'};
 
 const app = new Application({
@@ -28,7 +28,7 @@ staticRouter.defineRoute({
 
 staticRouter.defineRoute({
   remotePath: '/docs/assets',
-  resourcePath: swaggerUiDist.getAbsoluteFSPath(),
+  resourcePath: getSwaggerUiPath(),
 });
 
 const server = http.createServer(async (req, res) => {

@@ -39,7 +39,7 @@ describe('CLI createProject', function () {
           await fs.readFile(path.join(targetDir, 'package.json'), 'utf8'),
         );
         expect(packageJson.name).to.equal('my-api');
-        expect(packageJson.version).to.equal('0.1.0');
+        expect(packageJson.version).to.equal('0.0.1');
         expect(packageJson.dependencies['@e22m4u/js-backend']).to.equal(
           '~1.2.3',
         );
