@@ -46,6 +46,23 @@ export function getFilterFromContext(ctx) {
 }
 
 /**
+ * Получить значение where из query контекста.
+ *
+ * Handler не разбирает и не проверяет where: это делает встроенная
+ * валидация TrieRouterJsonSchema. Значение передаётся в репозиторий как есть.
+ *
+ * @param {import('@e22m4u/js-trie-router').RequestContext} ctx
+ * @returns {*}
+ */
+export function getWhereFromContext(ctx) {
+  const query = ctx?.query;
+  if (!query || typeof query !== 'object') {
+    return undefined;
+  }
+  return query.where;
+}
+
+/**
  * Преобразовать ошибку "не найдено" репозитория в NotFoundError.
  *
  * @param {*} error

@@ -68,12 +68,14 @@ export type ApplicationOptions = {
         datasources?: string;
         models?: string;
         resources?: string;
+        routes?: string;
       };
 };
 
 export type BuiltinOperations = {
   find: (ctx: RequestContext) => Promise<any>;
   findById: (ctx: RequestContext) => Promise<any>;
+  count: (ctx: RequestContext) => Promise<{count: number}>;
   create: (ctx: RequestContext) => Promise<any>;
   patchById: (ctx: RequestContext) => Promise<any>;
   replaceById: (ctx: RequestContext) => Promise<any>;

@@ -41,7 +41,7 @@ describe('CLI createProject', function () {
         expect(packageJson.name).to.equal('my-api');
         expect(packageJson.version).to.equal('0.1.0');
         expect(packageJson.dependencies['@e22m4u/js-backend']).to.equal(
-          '^1.2.3',
+          '~1.2.3',
         );
         const expectedFiles = [
           'index.js',
@@ -51,7 +51,7 @@ describe('CLI createProject', function () {
           'src/models/user.js',
           'src/resources/role.js',
           'src/resources/user.js',
-          'src/utils/uptime.js',
+          'src/routes/main.js',
         ];
         for (const file of expectedFiles) {
           const stat = await fs.stat(path.join(targetDir, file));
@@ -62,9 +62,19 @@ describe('CLI createProject', function () {
           'utf8',
         );
         expect(indexPath).to.include("'swagger/index.html'");
-        expect(indexPath).to.include('app.getRouter().defineRoute');
+        expect(indexPath).to.not.include('app.getRouter().defineRoute');
         expect(indexPath).to.not.include('public/swagger');
+        const routePath = await fs.readFile(
+          path.join(targetDir, 'src/routes/main.js'),
+          'utf8',
+        );
+        expect(routePath).to.include('process.uptime()');
+        expect(routePath).to.include('(app, router)');
+        expect(routePath).to.include('router.defineRoute');
         expect(await fs.readdir(targetDir)).to.not.include('public');
+        expect(await fs.readdir(path.join(targetDir, 'src'))).to.not.include(
+          'utils',
+        );
         expect(
           await fs.readdir(path.join(targetDir, 'src/resources')),
         ).to.not.include('main.js');
@@ -82,25 +92,35 @@ describe('CLI createProject', function () {
           backendVersion: '1.2.3',
           template: 'hello-world',
         });
-        const expectedFiles = [
-          'index.js',
-          'swagger/index.html',
-          'src/resources/action.js',
-          'src/utils/uptime.js',
-        ];
+        const expectedFiles = ['index.js', 'src/routes/main.js'];
         for (const file of expectedFiles) {
           const stat = await fs.stat(path.join(targetDir, file));
           expect(stat.isFile()).to.be.true;
         }
+        const packageJson = JSON.parse(
+          await fs.readFile(path.join(targetDir, 'package.json'), 'utf8'),
+        );
+        expect(Object.keys(packageJson.dependencies)).to.eql([
+          '@e22m4u/js-backend',
+        ]);
         const indexPath = await fs.readFile(
           path.join(targetDir, 'index.js'),
           'utf8',
         );
-        expect(indexPath).to.include('app.getRouter().defineRoute');
-        expect(indexPath).to.include("'swagger/index.html'");
-        expect(await fs.readdir(path.join(targetDir, 'src'))).to.not.include(
-          'models',
+        expect(indexPath).to.not.include('app.getRouter().defineRoute');
+        expect(indexPath).to.not.include('swagger/index.html');
+        const routePath = await fs.readFile(
+          path.join(targetDir, 'src/routes/main.js'),
+          'utf8',
         );
+        expect(routePath).to.include('(app, router)');
+        expect(routePath).to.include('router.defineRoute');
+        expect(routePath).to.include('Hello World!');
+        const srcEntries = await fs.readdir(path.join(targetDir, 'src'));
+        expect(srcEntries).to.not.include('models');
+        expect(srcEntries).to.not.include('resources');
+        expect(srcEntries).to.include('routes');
+        expect(await fs.readdir(targetDir)).to.not.include('swagger');
       } finally {
         await fs.rm(root, {recursive: true, force: true});
       }

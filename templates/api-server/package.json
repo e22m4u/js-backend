@@ -8,8 +8,8 @@
     "dev": "node --watch index.js"
   },
   "dependencies": {
-    "@e22m4u/js-backend": "^{{backendVersion}}",
-    "@e22m4u/js-http-static-router": "^0.2.5",
-    "swagger-ui-dist": "^5.36.0"
+    "@e22m4u/js-backend": "~{{backendVersion}}",
+    "@e22m4u/js-http-static-router": "~0.2.5",
+    "swagger-ui-dist": "~5.36.0"
   }
 }

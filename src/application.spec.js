@@ -125,6 +125,12 @@ describe('Application', function () {
       expect(() => new Application({autoload: {models: 10}})).to.throw(
         InvalidArgumentError,
       );
+      expect(() => new Application({autoload: {routes: 10}})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(
+        () => new Application({autoload: {routes: '/tmp'}}),
+      ).to.not.throw();
     });
 
     it('should validate the hooks options', function () {
@@ -607,6 +613,7 @@ describe('Application', function () {
       expect(Object.keys(operations)).to.have.members([
         'find',
         'findById',
+        'count',
         'create',
         'patchById',
         'replaceById',
@@ -705,12 +712,45 @@ describe('Application', function () {
       const builder = app.getRouter().container.get(OADocumentBuilder);
       const paths = builder.getDocumentObjectRef().paths;
       expect(paths['/users']).to.have.all.keys('get', 'post');
+      expect(paths['/users/count']).to.have.all.keys('get');
       expect(paths['/users/{id}']).to.have.all.keys(
         'get',
         'patch',
         'put',
         'delete',
       );
+    });
+
+    it('should count records with where and not conflict with findById', async function () {
+      const app = createBasicUserApp();
+      await app.build();
+      await withServer(app, async base => {
+        for (const name of ['Alice', 'Bob']) {
+          const response = await fetch(`${base}/users`, {
+            method: 'POST',
+            headers: {'content-type': 'application/json'},
+            body: JSON.stringify({name}),
+          });
+          expect(response.status).to.equal(201);
+        }
+
+        let response = await fetch(`${base}/users/count`);
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.eql({count: 2});
+
+        const where = encodeURIComponent(JSON.stringify({name: 'Bob'}));
+        response = await fetch(`${base}/users/count?where=${where}`);
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.eql({count: 1});
+
+        response = await fetch(`${base}/users/count?where=not-json`);
+        expect(response.status).to.equal(400);
+
+        response = await fetch(
+          `${base}/users/count?where=${encodeURIComponent('[]')}`,
+        );
+        expect(response.status).to.equal(400);
+      });
     });
 
     it('should handle patchById, replaceById and deleteById', async function () {
@@ -1157,6 +1197,65 @@ describe('Application', function () {
       expect(findByIdOp.responses).to.have.all.keys('200', '404');
     });
 
+    it('should document count with where and object response', async function () {
+      const app = createBasicUserApp({openApi: true});
+      await app.build();
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const document = builder.getDocumentObjectRef();
+      const countOp = document.paths['/users/count'].get;
+      expect(countOp.parameters).to.have.length(1);
+      const whereParam = countOp.parameters[0];
+      expect(whereParam).to.have.property('name', 'where');
+      expect(whereParam).to.have.property('in', 'query');
+      expect(whereParam).to.not.have.property('schema');
+      expect(whereParam.content).to.have.property('application/json');
+      expect(whereParam.content['application/json'].schema).to.have.property(
+        'type',
+        'object',
+      );
+      expect(countOp.responses).to.have.all.keys('200');
+      const responseSchema =
+        countOp.responses['200'].content['application/json'].schema;
+      expect(responseSchema).to.have.property('type', 'object');
+      expect(responseSchema.required).to.include('count');
+      expect(responseSchema.properties.count).to.have.property(
+        'type',
+        'integer',
+      );
+    });
+
+    it('should reference the model input projections in built-in operations', async function () {
+      const app = new Application({openApi: true});
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      app.defineModel({
+        name: 'city',
+        datasource: 'db',
+        properties: {name: {type: DataType.STRING, required: true}},
+      });
+      app.defineResource({model: 'city'});
+      await app.build();
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const document = builder.getDocumentObjectRef();
+      expect(
+        document.paths['/cities'].post.requestBody.content['application/json']
+          .schema,
+      ).to.eql({$ref: '#/components/schemas/cityInput'});
+      expect(
+        document.paths['/cities/{id}'].patch.requestBody.content[
+          'application/json'
+        ].schema,
+      ).to.eql({$ref: '#/components/schemas/cityPartialInput'});
+
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/cities`, {
+          method: 'POST',
+          headers: {'content-type': 'application/json'},
+          body: JSON.stringify({name: 'Moscow'}),
+        });
+        expect(response.status).to.equal(201);
+      });
+    });
+
     it('should preserve model $refs and compute examples for nested models', async function () {
       const app = new Application({openApi: true});
       app.defineDatasource({name: 'db', adapter: 'memory'});
@@ -1383,7 +1482,7 @@ describe('Application', function () {
   });
 
   describe('autoload', function () {
-    it('should load datasources, models and resources from standard subdirs', async function () {
+    it('should load datasources, models, resources and routes with arguments', async function () {
       const root = await fs.mkdtemp(
         path.join(os.tmpdir(), 'js-backend-autoload-'),
       );
@@ -1391,17 +1490,48 @@ describe('Application', function () {
         await fs.mkdir(path.join(root, 'datasources'));
         await fs.mkdir(path.join(root, 'models'));
         await fs.mkdir(path.join(root, 'resources'));
+        await fs.mkdir(path.join(root, 'routes'));
         await fs.writeFile(
           path.join(root, 'datasources', 'db.js'),
-          "export default app => { app.defineDatasource({name: 'db', adapter: 'memory'}); };\n",
+          "import assert from 'node:assert/strict';\n" +
+            'export default (app, dbs) => {\n' +
+            "  assert.equal(typeof app.defineModel, 'function');\n" +
+            "  assert.equal(typeof dbs.defineDatasource, 'function');\n" +
+            "  dbs.defineDatasource({name: 'db', adapter: 'memory'});\n" +
+            '};\n',
         );
         await fs.writeFile(
           path.join(root, 'models', 'user.js'),
-          "export default app => { app.defineModel({name: 'user', datasource: 'db', properties: {name: {type: 'string', required: true}}}); };\n",
+          "import assert from 'node:assert/strict';\n" +
+            'export default (app, dbs) => {\n' +
+            "  assert.equal(typeof dbs.defineModel, 'function');\n" +
+            '  app.defineModel({\n' +
+            "    name: 'user',\n" +
+            "    datasource: 'db',\n" +
+            "    properties: {name: {type: 'string', required: true}},\n" +
+            '  });\n' +
+            '};\n',
         );
         await fs.writeFile(
           path.join(root, 'resources', 'user.js'),
-          "export default app => { app.defineResource({model: 'user', expose: ['find', 'create']}); };\n",
+          "import assert from 'node:assert/strict';\n" +
+            'export default (app, dbs) => {\n' +
+            "  assert.equal(typeof dbs.defineDatasource, 'function');\n" +
+            "  app.defineResource({model: 'user', expose: ['find', 'create']});\n" +
+            '};\n',
+        );
+        await fs.writeFile(
+          path.join(root, 'routes', 'main.js'),
+          "import assert from 'node:assert/strict';\n" +
+            'export default (app, router) => {\n' +
+            "  assert.equal(typeof app.getRouter, 'function');\n" +
+            '  assert.equal(router, app.getRouter());\n' +
+            '  router.defineRoute({\n' +
+            "    method: 'GET',\n" +
+            "    path: '/',\n" +
+            "    handler: () => 'Hello!',\n" +
+            '  });\n' +
+            '};\n',
         );
         const app = new Application({autoload: root});
         await app.build();
@@ -1417,6 +1547,10 @@ describe('Application', function () {
           const findResponse = await fetch(`${base}/users`);
           expect(findResponse.status).to.equal(200);
           expect(await findResponse.json()).to.have.length(1);
+
+          const routeResponse = await fetch(`${base}/`);
+          expect(routeResponse.status).to.equal(200);
+          expect(await routeResponse.text()).to.equal('Hello!');
         });
       } finally {
         await fs.rm(root, {recursive: true, force: true});
@@ -1451,8 +1585,10 @@ describe('Application', function () {
       try {
         const modelsDir = path.join(root, 'm');
         const resourcesDir = path.join(root, 'r');
+        const routesDir = path.join(root, 'rt');
         await fs.mkdir(modelsDir);
         await fs.mkdir(resourcesDir);
+        await fs.mkdir(routesDir);
         await fs.writeFile(
           path.join(resourcesDir, 'user.js'),
           "export default app => { app.defineResource({model: 'user', expose: ['find']}); };\n",
@@ -1461,11 +1597,24 @@ describe('Application', function () {
           path.join(modelsDir, 'user.js'),
           "export default app => { app.defineDatasource({name: 'db', adapter: 'memory'}); app.defineModel({name: 'user', datasource: 'db'}); };\n",
         );
+        await fs.writeFile(
+          path.join(routesDir, 'main.js'),
+          "export default (app, router) => { router.defineRoute({method: 'GET', path: '/', handler: () => 'OK'}); };\n",
+        );
         const app = new Application({
-          autoload: {models: modelsDir, resources: resourcesDir},
+          autoload: {
+            models: modelsDir,
+            resources: resourcesDir,
+            routes: routesDir,
+          },
         });
         await app.build();
         expect(app.getRouter().container.has(OADocumentBuilder)).to.be.false;
+        await withServer(app, async base => {
+          const response = await fetch(`${base}/`);
+          expect(response.status).to.equal(200);
+          expect(await response.text()).to.equal('OK');
+        });
       } finally {
         await fs.rm(root, {recursive: true, force: true});
       }
@@ -1486,6 +1635,12 @@ describe('Application', function () {
           autoload: {models: path.join(root, 'missing-models')},
         });
         await expect(missingModels.build()).to.be.rejectedWith(
+          InvalidArgumentError,
+        );
+        const missingRoutes = new Application({
+          autoload: {routes: path.join(root, 'missing-routes')},
+        });
+        await expect(missingRoutes.build()).to.be.rejectedWith(
           InvalidArgumentError,
         );
       } finally {

@@ -1,51 +1,51 @@
 import {STATUS_CODES} from 'node:http';
-
-import {
-  DataType,
-  DatabaseSchema,
-  DefinitionRegistry,
-  InvalidArgumentError,
-  ModelDefinitionUtils,
-  RepositoryRegistry,
-  cloneDeep,
-} from '@e22m4u/js-repository';
-
-import {
-  RouterErrorSender,
-  RouterHookType,
-  TrieRouter,
-} from '@e22m4u/js-trie-router';
+import {pluralize} from './utils/pluralize.js';
+import {operations} from './operations/index.js';
+import {ResourceRegistry} from './resource-registry.js';
+import {ResourceSchemaGenerator} from './schema-generator.js';
+import {buildEmptyExample} from './utils/build-empty-example.js';
+import {loadAutoload, validateAutoloadOption} from './autoload.js';
+import {validatePathOption} from './utils/validate-path-option.js';
+import {buildQueryParameter} from './utils/build-query-parameter.js';
 import {TrieRouterJsonSchema} from '@e22m4u/js-trie-router-json-schema';
+import {createStripHiddenHook} from './operation-helpers/create-strip-hidden-hook.js';
+import {extractPathParamNames} from './operation-helpers/extract-path-param-names.js';
+import {wrapHandlerWithStatus} from './operation-helpers/wrap-handler-with-status.js';
+import {compileOperationSchemas} from './operation-helpers/compile-operation-schemas.js';
+import {createRemoveReadOnlyHook} from './operation-helpers/create-remove-read-only-hook.js';
+import {validateOperationDeclaration} from './operation-helpers/validate-operation-declaration.js';
+
+import {
+  ModelMetaRegistry,
+  normalizePropertyList,
+} from './model-meta-registry.js';
+
+import {
+  joinPaths,
+  applyBasePath,
+  normalizePath,
+} from './utils/apply-base-path.js';
+
 import {
   OADocumentBuilder,
   TrieRouterOpenApi,
 } from '@e22m4u/js-trie-router-openapi';
 
-import {loadAutoload, validateAutoloadOption} from './autoload.js';
 import {
-  compileOperationSchemas,
-  createRemoveReadOnlyHook,
-  createStripHiddenHook,
-  extractPathParamNames,
-  validateOperationDeclaration,
-  validatePathOption,
-  wrapHandlerWithStatus,
-} from './custom-route.js';
+  TrieRouter,
+  RouterHookType,
+  RouterErrorSender,
+} from '@e22m4u/js-trie-router';
+
 import {
-  ModelMetaRegistry,
-  normalizePropertyList,
-} from './model-meta-registry.js';
-import {operations} from './operations/index.js';
-import {ResourceRegistry} from './resource-registry.js';
-import {ResourceSchemaGenerator} from './schema-generator.js';
-import {
-  applyBasePath,
-  joinPaths,
-  normalizePath,
-} from './utils/apply-base-path.js';
-import {buildEmptyExample} from './utils/build-empty-example.js';
-import {buildQueryParameter} from './utils/build-query-parameter.js';
-import {pluralize} from './utils/pluralize.js';
+  DataType,
+  cloneDeep,
+  DatabaseSchema,
+  DefinitionRegistry,
+  RepositoryRegistry,
+  InvalidArgumentError,
+  ModelDefinitionUtils,
+} from '@e22m4u/js-repository';
 
 /**
  * Имена встроенных операций в порядке публикации по умолчанию.
@@ -55,6 +55,7 @@ import {pluralize} from './utils/pluralize.js';
 const BUILTIN_OPERATION_NAMES = [
   'find',
   'findById',
+  'count',
   'create',
   'patchById',
   'replaceById',
@@ -81,11 +82,17 @@ const BUILTIN_OPERATION_SPECS = {
     returns: 'model',
     notFound: true,
   },
+  count: {
+    method: 'GET',
+    path: '/count',
+    queryWhere: true,
+    returns: 'count',
+  },
   create: {
     method: 'POST',
     path: '/',
     queryFilter: true,
-    body: 'userInput',
+    body: 'input',
     returns: 'model',
     status: 201,
   },
@@ -94,7 +101,7 @@ const BUILTIN_OPERATION_SPECS = {
     path: '/:id',
     hasId: true,
     queryFilter: true,
-    body: 'userPartialInput',
+    body: 'partialInput',
     returns: 'model',
     notFound: true,
   },
@@ -103,7 +110,7 @@ const BUILTIN_OPERATION_SPECS = {
     path: '/:id',
     hasId: true,
     queryFilter: true,
-    body: 'userInput',
+    body: 'input',
     returns: 'model',
     notFound: true,
   },
@@ -150,6 +157,43 @@ function createFilterSchema() {
       skip: {type: 'number'},
     },
   };
+}
+
+/**
+ * Схема условия where запроса.
+ *
+ * @returns {object}
+ */
+function createWhereSchema() {
+  return {type: 'object'};
+}
+
+/**
+ * Схема ответа операции count.
+ *
+ * @returns {object}
+ */
+function createCountResponseSchema() {
+  return {
+    type: 'object',
+    properties: {
+      count: {type: 'integer'},
+    },
+    required: ['count'],
+  };
+}
+
+/**
+ * Получить имя проекции тела встроенной операции.
+ *
+ * @param {object} modelInfo
+ * @param {object} spec
+ * @returns {string}
+ */
+function getBuiltinBodyRefName(modelInfo, spec) {
+  return spec.body === 'partialInput'
+    ? `${modelInfo.name}PartialInput`
+    : `${modelInfo.name}Input`;
 }
 
 /**
@@ -1090,7 +1134,12 @@ export class Application {
   async _buildAsync() {
     try {
       const autoloadApp = this._createAutoloadAppFacade();
-      await loadAutoload(this._autoload, autoloadApp);
+      await loadAutoload(
+        this._autoload,
+        autoloadApp,
+        this._databaseSchema,
+        this._router,
+      );
       const plan = this._createBuildPlan();
       this._applyBuildPlan(plan);
       this._built = true;
@@ -1613,14 +1662,21 @@ export class Application {
         required: ['id'],
       };
     }
-    if (spec.queryFilter) {
+    if (spec.queryFilter || spec.queryWhere) {
+      const properties = {};
+      if (spec.queryFilter) {
+        properties.filter = createFilterSchema();
+      }
+      if (spec.queryWhere) {
+        properties.where = createWhereSchema();
+      }
       jsonSchema.query = {
         type: 'object',
-        properties: {filter: createFilterSchema()},
+        properties,
       };
     }
     if (spec.body) {
-      jsonSchema.body = {$ref: spec.body};
+      jsonSchema.body = {$ref: getBuiltinBodyRefName(modelInfo, spec)};
     }
     return Object.keys(jsonSchema).length > 0 ? jsonSchema : undefined;
   }
@@ -1648,6 +1704,9 @@ export class Application {
     if (spec.queryFilter) {
       parameters.push(buildQueryParameter('filter', createFilterSchema()));
     }
+    if (spec.queryWhere) {
+      parameters.push(buildQueryParameter('where', createWhereSchema()));
+    }
     const responseStatus = spec.status === undefined ? 200 : spec.status;
     const response = {description: getStatusDescription(responseStatus)};
     if (spec.returns === 'model') {
@@ -1659,6 +1718,10 @@ export class Application {
         'application/json': {
           schema: {type: 'array', items: componentRef(modelInfo.name)},
         },
+      };
+    } else if (spec.returns === 'count') {
+      response.content = {
+        'application/json': {schema: createCountResponseSchema()},
       };
     }
     const responses = {[String(responseStatus)]: response};
@@ -1677,7 +1740,9 @@ export class Application {
       openApi.requestBody = {
         required: true,
         content: {
-          'application/json': {schema: componentRef(spec.body)},
+          'application/json': {
+            schema: componentRef(getBuiltinBodyRefName(modelInfo, spec)),
+          },
         },
       };
     }

@@ -146,12 +146,12 @@ CLI создаёт проект из одного из двух шаблонов
 | Шаблон | Описание |
 |---|---|
 | `api-server` (по умолчанию) | REST API с моделями `role` и `user`, связью `referencesMany`, OpenAPI и Swagger UI |
-| `hello-world` | пример операции `hello` ресурса `action`, OpenAPI и Swagger UI |
+| `hello-world` | минимальный пример маршрута `GET /` без моделей и OpenAPI |
 
-Оба шаблона публикуют корневой маршрут `GET /` с именем и версией
-проекта, временем работы сервера и локальным временем. Корневой маршрут
-регистрируется напрямую через `app.getRouter()` и не входит в OpenAPI
-документ.
+Оба шаблона объявляют корневой маршрут `GET /` в каталоге `src/routes`.
+В `api-server` он возвращает имя и версию проекта, время работы сервера и
+локальное время, в `hello-world` - `Hello World!`. Маршруты из `routes`
+регистрируются через переданный роутер и не входят в OpenAPI документ.
 
 Создание проекта `api-server`:
 
@@ -180,12 +180,13 @@ npm start
 
 Неизвестное имя шаблона приводит к ошибке до создания каталога проекта.
 Если установка не выполнялась, запустите `npm install` в созданном
-каталоге. Swagger UI не входит в `@e22m4u/js-backend`, поэтому
-подключается отдельно: документ публикуется приложением, а статические
-файлы интерфейса раздаются пакетом `swagger-ui-dist` через
-`@e22m4u/js-http-static-router`.
+каталоге. Swagger UI не входит в `@e22m4u/js-backend`, поэтому в шаблоне
+`api-server` подключается отдельно: документ публикуется приложением, а
+статические файлы интерфейса раздаются пакетом `swagger-ui-dist` через
+`@e22m4u/js-http-static-router`. В шаблоне `hello-world` OpenAPI и
+Swagger UI не используются.
 
-Содержимое создаваемого `package.json` (одинаково для обоих шаблонов):
+Содержимое создаваемого `package.json` шаблона `api-server`:
 
 ```json
 {
@@ -205,6 +206,9 @@ npm start
 }
 ```
 
+В шаблоне `hello-world` в `dependencies` остается только
+`@e22m4u/js-backend`.
+
 ### Шаблон api-server
 
 Структура создаваемого проекта:
@@ -220,8 +224,8 @@ my-api/
     resources/
       role.js
       user.js
-    utils/
-      uptime.js
+    routes/
+      main.js
   swagger/
     index.html
   index.js
@@ -234,8 +238,8 @@ my-api/
 Содержимое `src/datasources/db.js`:
 
 ```js
-export default app => {
-  app.defineDatasource({
+export default (app, dbs) => {
+  dbs.defineDatasource({
     name: 'db',
     adapter: 'memory',
   });
@@ -247,7 +251,7 @@ export default app => {
 ```js
 import {DataType} from '@e22m4u/js-backend';
 
-export default app => {
+export default (app, dbs) => {
   app.defineModel({
     name: 'role',
     datasource: 'db',
@@ -267,7 +271,7 @@ export default app => {
 ```js
 import {DataType, RelationType} from '@e22m4u/js-backend';
 
-export default app => {
+export default (app, dbs) => {
   app.defineModel({
     name: 'user',
     datasource: 'db',
@@ -292,7 +296,7 @@ export default app => {
 Содержимое `src/resources/role.js`:
 
 ```js
-export default app => {
+export default (app, dbs) => {
   app.defineResource({
     model: 'role',
     path: '/api/roles',
@@ -303,7 +307,7 @@ export default app => {
 Содержимое `src/resources/user.js`:
 
 ```js
-export default app => {
+export default (app, dbs) => {
   app.defineResource({
     model: 'user',
     path: '/api/users',
@@ -311,46 +315,58 @@ export default app => {
 };
 ```
 
-Содержимое `src/utils/uptime.js`:
+Содержимое `src/routes/main.js`:
 
 ```js
 import packageJson from '../../package.json' with {type: 'json'};
 
-export function getUptimeText() {
-  const totalSeconds = Math.floor(process.uptime());
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  let uptime = `${packageJson.name} v${packageJson.version} Uptime`;
-  if (days) {
-    uptime += ` ${days}d`;
-  }
-  if (days || hours) {
-    uptime += ` ${hours}h`;
-  }
-  if (days || hours || minutes) {
-    uptime += ` ${minutes}m`;
-  }
-  uptime += ` ${seconds}s`;
-  const now = new Date();
-  const timeZoneOffset = -now.getTimezoneOffset();
-  const offsetSign = timeZoneOffset >= 0 ? '+' : '-';
-  const offsetMinutes = Math.abs(timeZoneOffset);
-  const offsetHours = String(Math.floor(offsetMinutes / 60)).padStart(2, '0');
-  const offsetRemainingMinutes = String(offsetMinutes % 60).padStart(2, '0');
-  return (
-    `${uptime}\n` +
-    `Server time ${now.toLocaleTimeString()} ` +
-    `GMT${offsetSign}${offsetHours}${offsetRemainingMinutes}`
-  );
-}
+export default (app, router) => {
+  router.defineRoute({
+    method: 'GET',
+    path: '/',
+    handler: () => {
+      const totalSeconds = Math.floor(process.uptime());
+      const days = Math.floor(totalSeconds / 86400);
+      const hours = Math.floor((totalSeconds % 86400) / 3600);
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
+      let uptime = `${packageJson.name} v${packageJson.version} Uptime`;
+      if (days) {
+        uptime += ` ${days}d`;
+      }
+      if (days || hours) {
+        uptime += ` ${hours}h`;
+      }
+      if (days || hours || minutes) {
+        uptime += ` ${minutes}m`;
+      }
+      uptime += ` ${seconds}s`;
+      const now = new Date();
+      const timeZoneOffset = -now.getTimezoneOffset();
+      const offsetSign = timeZoneOffset >= 0 ? '+' : '-';
+      const offsetMinutes = Math.abs(timeZoneOffset);
+      const offsetHours = String(Math.floor(offsetMinutes / 60)).padStart(
+        2,
+        '0',
+      );
+      const offsetRemainingMinutes = String(offsetMinutes % 60).padStart(
+        2,
+        '0',
+      );
+      return (
+        `${uptime}\n` +
+        `Server time ${now.toLocaleTimeString()} ` +
+        `GMT${offsetSign}${offsetHours}${offsetRemainingMinutes}`
+      );
+    },
+  });
+};
 ```
 
-`src/utils/uptime.js` читает имя и версию из `package.json`, форматирует
-`process.uptime()` в дни, часы, минуты и секунды, а также добавляет
-локальное время с корректным смещением GMT, включая зоны с получасовым
-смещением.
+Обработчик `src/routes/main.js` читает имя и версию из `package.json`,
+форматирует `process.uptime()` в дни, часы, минуты и секунды, а также
+добавляет локальное время с корректным смещением GMT, включая зоны с
+получасовым смещением.
 
 Содержимое `index.js` шаблона `api-server`:
 
@@ -361,7 +377,6 @@ import {Application} from '@e22m4u/js-backend';
 import {HttpStaticRouter} from '@e22m4u/js-http-static-router';
 import swaggerUiDist from 'swagger-ui-dist';
 import packageJson from './package.json' with {type: 'json'};
-import {getUptimeText} from './src/utils/uptime.js';
 
 const app = new Application({
   openApi: {
@@ -375,12 +390,6 @@ const app = new Application({
 });
 
 await app.build();
-
-app.getRouter().defineRoute({
-  method: 'GET',
-  path: '/',
-  handler: () => getUptimeText(),
-});
 
 const staticRouter = new HttpStaticRouter();
 
@@ -412,8 +421,8 @@ server.listen(port, 'localhost', () => {
 });
 ```
 
-Содержимое `swagger/index.html` (одинаково для обоих шаблонов;
-`{{projectName}}` подставляется CLI):
+Содержимое `swagger/index.html` шаблона `api-server`
+(`{{projectName}}` подставляется CLI):
 
 ```html
 <!doctype html>
@@ -452,54 +461,48 @@ server.listen(port, 'localhost', () => {
 ```text
 my-app/
   src/
-    resources/
-      action.js
-    utils/
-      uptime.js
-  swagger/
-    index.html
+    routes/
+      main.js
   index.js
   package.json
 ```
 
-Содержимое `src/resources/action.js`:
+Содержимое `src/routes/main.js`:
 
 ```js
-import {DataType} from '@e22m4u/js-backend';
-
-export default app => {
-  app.defineResource({
-    path: '/action',
-    operations: {
-      hello: {
-        method: 'GET',
-        path: '/',
-        description: 'Returns a greeting',
-        returns: {
-          message: {
-            type: DataType.STRING,
-          },
-        },
-        handler: () => ({
-          message: 'Hello world!',
-        }),
-      },
-    },
+export default (app, router) => {
+  router.defineRoute({
+    method: 'GET',
+    path: '/',
+    handler: () => 'Hello World!',
   });
 };
 ```
 
-Ресурс `action` не имеет модели и объявляет пользовательскую операцию
-`hello`. Маршрут `GET /action` возвращает JSON `{"message":"Hello world!"}`
-и попадает в OpenAPI документ. Файлы `src/utils/uptime.js`,
-`swagger/index.html` и `index.js` совпадают с шаблоном `api-server`;
-в `index.js` меняются только строки вывода адресов:
+Маршрут `GET /` возвращает строку `Hello World!`. В шаблоне нет моделей,
+ресурсов, OpenAPI и Swagger UI, а `package.json` содержит только
+зависимость `@e22m4u/js-backend`.
+
+Содержимое `index.js` шаблона `hello-world`:
 
 ```js
-console.log(`Main:    http://localhost:${port}/`);
-console.log(`Action:  http://localhost:${port}/action`);
-console.log(`OpenAPI: http://localhost:${port}/openapi.json`);
-console.log(`Swagger: http://localhost:${port}/docs`);
+import http from 'node:http';
+import path from 'node:path';
+import {Application} from '@e22m4u/js-backend';
+
+const app = new Application({
+  autoload: path.join(import.meta.dirname, 'src'),
+});
+
+await app.build();
+
+const server = http.createServer(app.handleRequest);
+
+const port = Number(process.env.PORT) || 3000;
+
+server.listen(port, 'localhost', () => {
+  console.log(`Main: http://localhost:${port}/`);
+});
 ```
 
 ### Запуск и проверка
@@ -535,33 +538,30 @@ curl http://localhost:3000/api/users
 curl --globoff 'http://localhost:3000/api/users?filter={"include":"roles"}'
 ```
 
-После запуска `hello-world` доступны:
+После запуска `hello-world` доступен:
 
-- `GET /` - имя, версия, время работы сервера и локальное время;
-- `GET /action` - пример пользовательской операции ресурса без модели;
-- `/openapi.json` - OpenAPI документ 3.1.2;
-- `/docs` - Swagger UI.
+- `GET /` - строка `Hello World!`.
 
 ```bash
 curl http://localhost:3000/
-curl http://localhost:3000/action
-curl http://localhost:3000/openapi.json
-curl http://localhost:3000/docs
 ```
 
-`index.js` включает OpenAPI документ и собирает приложение до старта
-сервера. Корневой маршрут добавляется в `app.getRouter()` напрямую и
-поэтому не входит в декларативный план сборки и OpenAPI документ.
-Статический маршрутизатор первым обрабатывает `/docs` и `/docs/assets`:
-первый маршрут возвращает страницу Swagger UI, второй раздает файлы
-`swagger-ui-dist`, а остальные запросы передаются в `app.handleRequest`.
-Страница Swagger UI загружает документ по адресу `/openapi.json`.
+`index.js` шаблона `api-server` включает OpenAPI документ и собирает
+приложение до старта сервера. Корневой маршрут объявлен в
+`src/routes/main.js` и загружается через `autoload`; функция файла
+получает `app` и `router` и регистрирует маршрут напрямую через
+`router.defineRoute`. Поэтому маршрут из `routes` не входит в
+декларативный план сборки и OpenAPI документ. Статический маршрутизатор
+первым обрабатывает `/docs` и `/docs/assets`: первый маршрут возвращает
+страницу Swagger UI, второй раздает файлы `swagger-ui-dist`, а остальные
+запросы передаются в `app.handleRequest`. Страница Swagger UI загружает
+документ по адресу `/openapi.json`.
 
 В шаблоне `api-server` поля `role.name` и `user.username` обязательны и
 уникальны. Связь `roles` типа `referencesMany` хранит идентификаторы ролей
 в автоматически добавляемом свойстве `roleIds` и раскрывается параметром
-`include`. В шаблоне `hello-world` операция `hello` ресурса `action`
-демонстрирует пользовательскую операцию немодельного ресурса.
+`include`. В шаблоне `hello-world` маршрут `src/routes/main.js`
+демонстрирует регистрацию простого обработчика без моделей и ресурсов.
 
 ## Адаптеры
 
@@ -601,10 +601,15 @@ app.defineDatasource({
 
 ## Автозагрузка
 
-Декларации допускается размещать в отдельных файлах и загружать через
-опцию `autoload`. Каталог обходится нерекурсивно, а файлы сортируются
-по имени. Модули должны экспортировать по умолчанию функцию, принимающую
-экземпляр приложения.
+Декларации и маршруты допускается размещать в отдельных файлах и загружать
+через опцию `autoload`. Каталог обходится нерекурсивно, а файлы сортируются
+по имени. Модули должны экспортировать по умолчанию функцию, аргументы
+которой зависят от каталога:
+
+- `datasources`, `models`, `resources` - `(app, dbs)`, где `dbs` является
+  экземпляром `DatabaseSchema`;
+- `routes` - `(app, router)`, где `router` является экземпляром
+  `TrieRouter`.
 
 Структура каталогов:
 
@@ -616,14 +621,16 @@ src/
     user.js
   resources/
     user.js
+  routes/
+    main.js
 index.js
 ```
 
 Содержимое `src/datasources/db.js`:
 
 ```js
-export default app => {
-  app.defineDatasource({name: 'db', adapter: 'memory'});
+export default (app, dbs) => {
+  dbs.defineDatasource({name: 'db', adapter: 'memory'});
 };
 ```
 
@@ -632,7 +639,7 @@ export default app => {
 ```js
 import {DataType} from '@e22m4u/js-backend';
 
-export default app => {
+export default (app, dbs) => {
   app.defineModel({
     name: 'user',
     datasource: 'db',
@@ -646,13 +653,32 @@ export default app => {
 Содержимое `src/resources/user.js`:
 
 ```js
-export default app => {
+export default (app, dbs) => {
   app.defineResource({
     model: 'user',
     expose: ['find', 'findById'],
   });
 };
 ```
+
+Содержимое `src/routes/main.js`:
+
+```js
+export default (app, router) => {
+  router.defineRoute({
+    method: 'GET',
+    path: '/',
+    handler: () => 'OK',
+  });
+};
+```
+
+Для моделей и ресурсов предпочтительно использовать методы `app`, чтобы
+сохранялись политики `hidden` и `readOnly` и проверки деклараций. Второй
+аргумент `dbs` доступен для прямого обращения к `DatabaseSchema`, например
+для `defineDatasource` или `defineModel`. Маршруты из `routes`
+регистрируются через `router.defineRoute` и не входят в декларативный план
+сборки и OpenAPI документ, если для них явно не заданы OpenAPI-метаданные.
 
 Содержимое `index.js`:
 
@@ -669,14 +695,15 @@ await app.build();
 ```
 
 Подкаталоги стандартной структуры обходятся в порядке `datasources`,
-`models`, `resources`. Отсутствующие стандартные подкаталоги пропускаются.
-Явное указание каталогов выполняется объектом:
+`models`, `resources`, `routes`. Отсутствующие стандартные подкаталоги
+пропускаются. Явное указание каталогов выполняется объектом:
 
 ```js
 autoload: {
   datasources: '/app/src/datasources',
   models: '/app/src/models',
   resources: '/app/src/resources',
+  routes: '/app/src/routes',
 }
 ```
 
@@ -700,8 +727,8 @@ autoload: {
   обработчика для всех маршрутов.
 - `postHandler` - глобальный хук или массив хуков, выполняемых после
   обработчика для всех маршрутов.
-- `autoload` - путь к каталогу деклараций или объект с явными путями
-  `datasources`, `models` и `resources`.
+- `autoload` - путь к каталогу деклараций и маршрутов или объект с явными
+  путями `datasources`, `models`, `resources` и `routes`.
 
 ```js
 new Application({

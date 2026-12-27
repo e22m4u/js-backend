@@ -8,7 +8,12 @@ import {InvalidArgumentError} from '@e22m4u/js-repository';
  *
  * @type {string[]}
  */
-export const AUTOLOAD_SUBDIRS = ['datasources', 'models', 'resources'];
+export const AUTOLOAD_SUBDIRS = [
+  'datasources',
+  'models',
+  'resources',
+  'routes',
+];
 
 /**
  * Проверить значение опции autoload.
@@ -99,13 +104,31 @@ async function checkDirectory(dirPath, optionLabel) {
 }
 
 /**
+ * Получить аргументы для вызова файла автозагрузки.
+ *
+ * @param {string} subdir
+ * @param {object} app
+ * @param {object} dbs
+ * @param {object} router
+ * @returns {*[]}
+ */
+function getInvokeArgs(subdir, app, dbs, router) {
+  if (subdir === 'routes') {
+    return [app, router];
+  }
+  return [app, dbs];
+}
+
+/**
  * Загрузить декларации приложения из каталогов.
  *
  * @param {string|object|undefined} autoload
  * @param {object} app
+ * @param {object} dbs
+ * @param {object} router
  * @returns {Promise<void>}
  */
-export async function loadAutoload(autoload, app) {
+export async function loadAutoload(autoload, app, dbs, router) {
   if (autoload === undefined) {
     return;
   }
@@ -115,7 +138,10 @@ export async function loadAutoload(autoload, app) {
       const dirPath = path.join(autoload, subdir);
       const exists = await checkDirectory(dirPath, undefined);
       if (exists) {
-        await invokeFromDir(dirPath, app);
+        await invokeFromDir(
+          dirPath,
+          ...getInvokeArgs(subdir, app, dbs, router),
+        );
       }
     }
     return;
@@ -126,6 +152,6 @@ export async function loadAutoload(autoload, app) {
       continue;
     }
     await checkDirectory(dirPath, `autoload.${subdir}`);
-    await invokeFromDir(dirPath, app);
+    await invokeFromDir(dirPath, ...getInvokeArgs(subdir, app, dbs, router));
   }
 }

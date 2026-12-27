@@ -95,7 +95,7 @@ HTTP-представление модели — встроенные опера
 ```js
 import {
   Application,  // фасад
-  operations,   // встроенные операции: find, findById, create, ...
+  operations,   // встроенные операции: find, findById, count, ...
   DataType,     // реэкспорт js-repository
   RelationType, // реэкспорт js-repository
   Repository,   // реэкспорт js-repository (для пользовательского репозитория)
@@ -108,7 +108,7 @@ import {
 реэкспорт `Repository`, `RequestContext`, `FilterClause`.
 
 Встроенные операции пакета экспортируются как `operations` — карта
-handler-ов `find`, `findById`, `create`, `patchById`, `replaceById`,
+handler-ов `find`, `findById`, `count`, `create`, `patchById`, `replaceById`,
 `deleteById` (п. 7, 9, 13). Поле `operations` в `ResourceDefinition` —
 пользовательская карта операций ресурса; это разные сущности, в тексте они
 называются «встроенные операции» и «операции ресурса».
@@ -271,7 +271,7 @@ new Application({
                        //          basePath; по умолчанию '/openapi.json'
   preHandler: [],      // глобальные хуки роутера; функция или массив функций
   postHandler: [],     // регистрируются через TrieRouter.addHook для всех маршрутов
-  autoload: undefined, // путь к каталогу или {datasources?, models?, resources?}
+  autoload: undefined, // путь к каталогу или {datasources?, models?, resources?, routes?}
 });
 ```
 
@@ -280,26 +280,33 @@ new Application({
 ```js
 autoload: '/abs/path/src'
 // корневой каталог должен существовать; ищет стандартные подпапки
-// datasources/, models/, resources/; отсутствующие подпапки пропускаются
+// datasources/, models/, resources/, routes/; отсутствующие подпапки
+// пропускаются
 
 autoload: {
   datasources: '/abs/path/src/datasources',
   models: '/abs/path/src/models',
   resources: '/abs/path/src/resources',
+  routes: '/abs/path/src/routes',
 }
 // явный список каталогов; отсутствие указанного каталога — ошибка build()
 ```
 
-Каталог загружается нерекурсивно через `@e22m4u/js-autoload`
-(`invokeFromDir(dir, app)`), папки обходятся в фиксированном порядке:
-`datasources` → `models` → `resources`. Подпапки `routes/` больше нет:
-свободных маршрутов в декларативном API нет (п. 11). Пути к каталогам
-рекомендуется передавать абсолютными (`path.join(import.meta.dirname, 'src')`),
-чтобы не зависеть от `process.cwd()`. Модули каталогов должны экспортировать
-по умолчанию функцию `export default app => { ... }`, вызывающую `define*`;
-имена файлов сортируются и не должны использоваться как способ задать порядок
-между моделями или ресурсами — `build()` разрешает ссылки после загрузки
-всех файлов.
+Каталог загружается нерекурсивно через `@e22m4u/js-autoload`, папки
+обходятся в фиксированном порядке:
+`datasources` → `models` → `resources` → `routes`. Для `datasources`,
+`models` и `resources` вызывается `invokeFromDir(dir, app, dbs)`, где `dbs`
+— экземпляр `DatabaseSchema`; для `routes` —
+`invokeFromDir(dir, app, router)`, где `router` — экземпляр `TrieRouter`.
+Модули каталогов должны экспортировать по умолчанию функцию
+`export default (app, dbs) => { ... }` либо
+`export default (app, router) => { ... }` для маршрутов. Маршруты
+определяются напрямую через `router.defineRoute` и не входят в декларативный
+план `build()`. Пути к каталогам рекомендуется передавать абсолютными
+(`path.join(import.meta.dirname, 'src')`), чтобы не зависеть от
+`process.cwd()`. Имена файлов сортируются и не должны использоваться как
+способ задать порядок между моделями или ресурсами — `build()` разрешает
+ссылки после загрузки всех файлов.
 
 Поведение:
 
@@ -456,8 +463,9 @@ app.defineResource({
 ```
 
 `model` связывает ресурс с моделью реестра. Если `model` указан, ресурс
-получает встроенные операции (`find`, `findById`, `create`, `patchById`,
-`replaceById`, `deleteById`) и может добавить пользовательские `operations`;
+получает встроенные операции (`find`, `findById`, `count`, `create`,
+`patchById`, `replaceById`, `deleteById`) и может добавить пользовательские
+`operations`;
 для модели, как и для любой объявленной модели, строятся три проекции
 (п. 8). Если `model` опущен, ресурс состоит только из пользовательских
 `operations` (немодельные эндпоинты: health, webhooks, login и т. п.):
@@ -484,7 +492,7 @@ app.defineResource({
   ключи `operations`. Неизвестное имя — `InvalidArgumentError` локально
   при `defineResource`: список допустимых имён известен сразу. Отсутствие
   `expose` (или `undefined`) означает все допустимые операции ресурса:
-  с `model` — все шесть встроенных и все объявленные `operations`; без
+  с `model` — все семь встроенных и все объявленные `operations`; без
   `model` — все объявленные `operations`. `[]` — ни одной; отдельного
   значения `'*'` нет. Если имя совпадает с ключом `operations`, публикуется
   пользовательская операция и полностью заменяет встроенную (п. 9);
@@ -513,8 +521,8 @@ app.defineResource({
   `build()` проверяются существование модели, наличие у неё `datasource`,
   ссылки в `operations` и дубликаты маршрутов;
 - имена встроенных операций совпадают с методами `Repository` (`find`,
-  `findById`, `create`, `patchById`, `replaceById`, `deleteById`) — второго
-  словаря нет;
+  `findById`, `count`, `create`, `patchById`, `replaceById`, `deleteById`) —
+  второго словаря нет;
 - handler-ы встроенных операций доступны пользователю через публичный
   экспорт `operations` из `@e22m4u/js-backend`; пользовательская операция
   может вызвать их явно (`operations.create(ctx)`), не наследуя ничего от
@@ -527,7 +535,7 @@ app.defineResource({
 
 Встроенные операции существуют только у ресурса с `model`. Маршрут
 создаётся для каждой операции из эффективного набора `expose` ресурса:
-без `expose` — все шесть встроенных и все объявленные пользовательские
+без `expose` — все семь встроенных и все объявленные пользовательские
 операции, массив — только перечисленные, `[]` — ни одной. Если имя
 совпадает с ключом `operations`, используется пользовательская операция
 (п. 9). Ресурс без `model` встроенных операций не имеет и содержит только
@@ -537,18 +545,27 @@ app.defineResource({
 Термины: **CRUD** — набор операций над данными (create/read/update/delete),
 независимо от транспорта. **REST** — способ выразить их HTTP-методами и
 ресурсными путями (`PATCH /users/:id`); в RPC-стиле операция стоит в пути
-(`POST /patchUser/:id`). Здесь операции названы `find`, `findById`, `create`,
-`patchById`, `replaceById`, `deleteById` и публикуются как **REST-маршруты**
+(`POST /patchUser/:id`). Здесь операции названы `find`, `findById`, `count`,
+`create`, `patchById`, `replaceById`, `deleteById` и публикуются как
+**REST-маршруты**
 («встроенные маршруты», «встроенные операции»), а не «CRUD-маршруты».
 
 | Операция | Маршрут | Тело запроса | Ответ |
 |---|---|---|---|
 | `find` | `GET {path}` | — | `200`, массив `user` |
 | `findById` | `GET {path}/:id` | — | `200` `user`, `404` |
+| `count` | `GET {path}/count` | — | `200`, `{count: number}` |
 | `create` | `POST {path}` | `userInput` | `201`, `user` |
 | `patchById` | `PATCH {path}/:id` | `userPartialInput` | `200` `user`, `404` |
 | `replaceById` | `PUT {path}/:id` | `userInput` | `200` `user`, `404` |
 | `deleteById` | `DELETE {path}/:id` | — | `204`, `404` |
+
+Операция `count` подсчитывает записи модели и возвращает объект
+`{count: number}`. Она принимает query-параметр `where` с JSON-объектом
+условия и не использует `filter`. В OpenAPI `where` описывается как
+query-параметр с media type `application/json`, а ответ — inline-схемой
+`{type: 'object', properties: {count: {type: 'integer'}},
+required: ['count']}`.
 
 Встроенная операция, имя которой совпало с ключом `operations`,
 полностью заменяется пользовательской (п. 9) — встроенный маршрут в план
@@ -566,15 +583,19 @@ Handler-ы встроенных операций экспортируются к
 `RequestContext.meta` (геттер к `route.meta`); пакет записывает туда
 `resource: {model, path}` (у ресурса без модели `model` отсутствует) для
 всех маршрутов ресурса, а не только для встроенных.
-Входную валидацию, включая `filter`, выполняет `TrieRouterJsonSchema`, а не
+Входную валидацию, включая `filter`/`where`, выполняет `TrieRouterJsonSchema`, а не
 handler.
 
-`filter` — единственный query-параметр всех операций чтения и изменения,
-объявляется в `meta.jsonSchema.query` как объект (`where`, `include`,
-`fields`, `order`, `limit`, `skip`) и передаётся JSON-строкой:
+`filter` — query-параметр операций `find`, `findById`, `create`,
+`patchById` и `replaceById`, объявляется в `meta.jsonSchema.query` как
+объект (`where`, `include`, `fields`, `order`, `limit`, `skip`) и
+передаётся JSON-строкой. Операция `count` использует единственный
+query-параметр `where` с JSON-схемой `{type: 'object'}`. Оба параметра
+передаются одной JSON-строкой:
 
 ```http
 GET /users?filter={"where":{"id":1}}
+GET /users/count?where={"id":1}
 ```
 
 На проводе значение — одна JSON-строка (в реальном запросе она
@@ -611,17 +632,18 @@ Bracket-синтаксис (`?filter[where][id]=1`) не поддерживае�
 (`?filter=...&filter=...`) для query-объектов и массивов тоже не
 используются: значение передаётся одной JSON-строкой.
 
-Разбор JSON-строки и проверку `filter` выполняет встроенный
+Разбор JSON-строки и проверку `filter`/`where` выполняет встроенный
 `TrieRouterJsonSchema` (`parseJsonParameters` + AJV): схема `query` объявляет
-`filter` объектом, поэтому строка `{"where":{"id":1}}` превращается в объект
-до AJV-валидации. Если строка не является корректным JSON или результат не
-соответствует объявленному типу `object`/`array`, срабатывает валидация
-`query` → `400`. Встроенный handler не вызывает `WhereClauseTool` и другие
-`*ClauseTool` и не проверяет `filter` самостоятельно: он получает уже
-разобранное значение `ctx.query.filter` и передаёт его в репозиторий. Такое
-поведение одинаково для маршрута и для явного вызова
-`operations.find(ctx)` из пользовательской операции, если её
-`meta.jsonSchema.query` объявляет `filter`.
+эти параметры объектами, поэтому строка `{"where":{"id":1}}` превращается в
+объект до AJV-валидации. Если строка не является корректным JSON или
+результат не соответствует объявленному типу `object`/`array`, срабатывает
+валидация `query` → `400`. Встроенный handler не вызывает `WhereClauseTool`
+и другие `*ClauseTool` и не проверяет `filter`/`where` самостоятельно: он
+получает уже разобранные значения `ctx.query.filter`/`ctx.query.where` и
+передаёт их в репозиторий. Такое поведение одинаково для маршрута и для
+явного вызова `operations.find(ctx)` или `operations.count(ctx)` из
+пользовательской операции, если её `meta.jsonSchema.query` объявляет
+соответствующий параметр.
 
 JSON-разбор и AJV-валидация `query` выполняются для всех объявленных
 query-параметров; внутренний локальный хук `removeReadOnly` получает уже
@@ -630,9 +652,9 @@ query-объектов вырезаются.
 `Repository.find`/memory-адаптер не проверяют тип `filter` централизованно:
 `*ClauseTool` проверяет уже `where`
 внутри объектного фильтра, а не-объектная строка может быть
-проигнорирована. Поэтому гарантированный `400` по невалидному `filter` даёт
-`TrieRouterJsonSchema`; ошибки аргументов репозитория остаются
-`InvalidArgumentError` без `statusCode` (`500`).
+проигнорирована. Поэтому гарантированный `400` по невалидному
+`filter`/`where` даёт `TrieRouterJsonSchema`; ошибки аргументов репозитория
+остаются `InvalidArgumentError` без `statusCode` (`500`).
 
 Внутренние локальные хуки маршрута, добавляемые пакетом: `removeReadOnly` в
 `preHandler` и `stripHidden` в `postHandler` (п. 8); это обычные локальные
@@ -741,7 +763,8 @@ query-объектов и массивов. `buildEmptyExample` обходит �
 ## 9. Пользовательская операция вместо встроенной
 
 Если ключ в `operations` ресурса совпадает с именем встроенной операции
-(`find`, `findById`, `create`, `patchById`, `replaceById`, `deleteById`),
+(`find`, `findById`, `count`, `create`, `patchById`, `replaceById`,
+`deleteById`),
 то при публикации этого имени используется пользовательская операция:
 встроенная операция в план не попадает. Подмена возможна только у ресурса
 с `model`; у ресурса без модели встроенных операций нет. Подмена полная,
@@ -815,7 +838,7 @@ app.defineResource({
 Чтобы переиспользовать логику встроенной операции, её handler
 импортируется из публичного экспорта `operations` и вызывается явно в
 handler-е пользовательской операции: `operations.find(ctx)`,
-`operations.findById(ctx)`, `operations.create(ctx)`,
+`operations.findById(ctx)`, `operations.count(ctx)`, `operations.create(ctx)`,
 `operations.patchById(ctx)`, `operations.replaceById(ctx)`,
 `operations.deleteById(ctx)`. Это именно вызов функции, а не наследование:
 декларация (`method`, `path`, `params`, `query`, `body`, `returns`, `status`,
@@ -823,12 +846,13 @@ handler-е пользовательской операции: `operations.find(c
 встроенной операции самодостаточен в части доступа к данным: берёт модель
 из `ctx.meta.resource.model`, репозиторий — из контейнера и преобразует
 «не найдено» в `NotFoundError` (`404`); он не зависит от route-обвязки
-встроенного маршрута. Входную валидацию `filter` выполняет
+встроенного маршрута. Входную валидацию `filter`/`where` выполняет
 `TrieRouterJsonSchema` по `meta.jsonSchema.query`; handler встроенной
-операции не разбирает и не проверяет `filter` сам. Он доступен только в
-ресурсе с `model`; в ресурсе без модели вызов встроенной операции — ошибка
-(нет модели и репозитория). Если пользовательская операция использует
-`filter`, она объявляет `query` по общим правилам (п. 10). `hidden`/`readOnly`
+операции не разбирает и не проверяет `filter`/`where` сам. Он доступен
+только в ресурсе с `model`; в ресурсе без модели вызов встроенной
+операции — ошибка (нет модели и репозитория). Если пользовательская операция
+использует `filter` или `where`, она объявляет `query` по общим правилам
+(п. 10). `hidden`/`readOnly`
 применяются по собственным объявлениям пользовательской операции: если она
 не объявила ссылки на модель в `body`/`query`/`returns`, автоматического
 вырезания нет.
@@ -1156,7 +1180,7 @@ meta.openApi.parameters = [
   карте есть свойство `id`, а `params: {id: DataType.NUMBER}` — частый случай;
 - общий хелпер формирования OpenAPI query-параметра: скаляр → `schema`,
   `object`/`array`/`$ref` → `content['application/json'].schema`; его
-  используют и `filter` встроенных операций, и пользовательские `query`;
+  используют и `filter`/`where` встроенных операций, и пользовательские `query`;
 - `buildEmptyExample` проставляет `examples` в OpenAPI-копии схем (п. 8),
   включая вложенный `schema` внутри `content['application/json']`;
 - компоненты/проекции всех объявленных моделей (включая data-only)
@@ -1242,11 +1266,11 @@ app.defineResource({
 - ошибки валидации `params`/`query`/`body`, включая невалидный JSON в
   query-объекте/массиве или несоответствие объявленному типу, приходят от
   встроенной валидации как `400` с перечнем нарушений;
-- ошибки `filter` (невалидный JSON, несоответствие схеме `object`/`array`)
-  приходят от `TrieRouterJsonSchema` в общем потоке валидации `query` как
-  `400`; handler-ы `filter` не проверяют. Ошибки аргументов `js-repository`
-  вне валидации `filter` остаются `InvalidArgumentError` без `statusCode`
-  (`500`) (п. 7, 14);
+- ошибки `filter`/`where` (невалидный JSON, несоответствие схеме
+  `object`/`array`) приходят от `TrieRouterJsonSchema` в общем потоке
+  валидации `query` как `400`; handler-ы `filter`/`where` не проверяют.
+  Ошибки аргументов `js-repository` вне валидации `filter`/`where` остаются
+  `InvalidArgumentError` без `statusCode` (`500`) (п. 7, 14);
 - `InvalidArgumentError` при `defineModel` — локальные ошибки декларации:
   неверная форма `hidden`/`readOnly` (не массив, не строка, пустое имя,
   дубликат), а также ошибки определения модели, которые бросает
@@ -1316,13 +1340,15 @@ src/autoload.js               // внутренний загрузчик чер�
 src/resource-registry.js      // модельные и немодельные ресурсы
 src/model-meta-registry.js    // hidden/readOnly по имени модели
 src/schema-generator.js       // ResourceSchemaGenerator (подкласс JsonSchemaGenerator)
-src/custom-route.js           // компиляция пользовательских operations ресурса → RouteDefinition (status, локальные хуки)
+src/operation-helpers/*.js    // функции операций: файл = функция (декларации, схемы, хуки, status)
 src/operations/index.js       // публичная карта встроенных операций (экспортируется как operations)
-src/operations/*.js           // handler-ы: модель/репозиторий/404; без проверки filter
+src/operations/*.js           // handler-ы: модель/репозиторий/404; без проверки filter/where
 src/utils/build-empty-example.js
 src/utils/build-query-parameter.js
 src/utils/apply-base-path.js
+src/utils/is-plain-object.js
 src/utils/pluralize.js        // внутренний хелпер: копия функции из js-repository-mongodb-adapter
+src/utils/validate-path-option.js
 src/errors/not-found-error.js
 src/**/*.spec.js              // спеки рядом с модулями, как в соседних пакетах
 ```
@@ -1345,7 +1371,7 @@ src/**/*.spec.js              // спеки рядом с модулями, ка
    - `path` нормализуется (`'/' + pluralize(model)` при наличии модели,
      иначе обязателен) и проверяется локально;
    - `operations` при необходимости проверяется локально вместе с `expose`
-     (допустимые имена: шесть встроенных + ключи `operations` при
+     (допустимые имена: семь встроенных + ключи `operations` при
      наличии `model`, только ключи `operations` без `model`; у операций
      проверяются и локальные `preHandler`/`postHandler`);
    - ресурс без `model` требует непустой `operations`;
@@ -1354,18 +1380,21 @@ src/**/*.spec.js              // спеки рядом с модулями, ка
    - ссылки на модели и дубликаты маршрутов не проверяются, они входят в
      план `build()`.
 4. Загрузка `autoload` — не отдельный публичный метод, а первый шаг
-   `build()`: для каждого каталога (`datasources`, `models`, `resources` по
-   порядку) вызывается `invokeFromDir(dir, app)`. Функции из файлов
-   объявляют источники, модели и ресурсы через приватный механизм
-   (внешние вызовы `define*` во время сборки запрещены).
+   `build()`: для каждого каталога (`datasources`, `models`, `resources`,
+   `routes` по порядку) вызывается `invokeFromDir` с аргументами
+   `(app, dbs)` для деклараций и `(app, router)` для маршрутов. Функции
+   из файлов объявляют источники, модели и ресурсы через приватный механизм
+   (внешние вызовы `define*` во время сборки запрещены), а файлы `routes`
+   определяют маршруты напрямую через переданный роутер.
 
 `build()` — асинхронная сборка (`Promise<this>`; повторный вызов после
 успеха возвращает `Promise<this>` с тем же `this`, параллельные вызовы
 разделяют один внутренний промис):
 
 1. Если задан `autoload`, загрузить каталоги в порядке `datasources` →
-   `models` → `resources`; при строковом значении корневой каталог должен
-   существовать, отсутствующие стандартные подпапки пропускаются; при явном
+   `models` → `resources` → `routes`; при строковом значении корневой
+   каталог должен существовать, отсутствующие стандартные подпапки
+   пропускаются; при явном
    объекте отсутствие указанного каталога — ошибка. На время сборки
    выставляется `_building`; ошибка загрузки пробрасывается, `_building`
    сбрасывается, `_built` не выставляется.
@@ -1399,7 +1428,7 @@ src/**/*.spec.js              // спеки рядом с модулями, ка
    `preHandler`/`postHandler` операции и внутренние локальные хуки
    `removeReadOnly`/`stripHidden`; handler встроенной операции
    импортируется из `src/operations` и самодостаточен в части
-   модели/репозитория/`404` (без проверки `filter`). Ресурс без модели
+   модели/репозитория/`404` (без проверки `filter`/`where`). Ресурс без модели
    собственных компонентов не создаёт. Для каждого query-параметра план
    хранит `meta.jsonSchema.query` и OpenAPI-форму: скаляр → `schema`,
    `object`/`array`/`$ref` → `content['application/json'].schema`. До
@@ -1434,11 +1463,11 @@ src/**/*.spec.js              // спеки рядом с модулями, ка
 
 `Application` в конструкторе регистрирует глобальные `preHandler`/
 `postHandler` через `TrieRouter.addHook` с типами
-`RouterHookType.PRE_HANDLER`/`POST_HANDLER`; `custom-route.js` передаёт
-локальные хуки операции в `RouteDefinition` и добавляет внутренние
-локальные хуки маршрута `removeReadOnly`/`stripHidden` в его
-`preHandler`/`postHandler` (обычные хуки `js-trie-router`, не отдельный
-API).
+`RouterHookType.PRE_HANDLER`/`POST_HANDLER`; при сборке маршрута
+`operation-helpers` (файл = функция) компилирует схемы и локальные хуки
+операции для `RouteDefinition` и добавляет внутренние локальные хуки
+маршрута `removeReadOnly`/`stripHidden` в его `preHandler`/`postHandler`
+(обычные хуки `js-trie-router`, не отдельный API).
 `ModelMetaRegistry` хранит `hidden`/`readOnly` отдельно от
 `js-repository`, чтобы позднее добавить объединение по `base`.
 
@@ -1471,10 +1500,13 @@ npm-зависимостей.
   каталоги, файлы сортируются по имени, вызываются только `export default`
   функции (классы пропускаются), ошибки не проглатываются, асинхронные
   функции ожидаются. Пути лучше передавать абсолютными; относительный путь
-  зависит от `process.cwd()`. Подпапки `routes/` нет; файл декларации
-  должен вызывать `app.define*` внутри default-функции, а не на уровне
-  модуля — Node кеширует загруженные модули, поэтому модульные побочные
-  эффекты не должны быть источником деклараций.
+  зависит от `process.cwd()`. В `datasources`/`models`/`resources`
+  default-функция получает `(app, dbs)`, в `routes` — `(app, router)`;
+  файлы `routes` определяют маршруты через `router.defineRoute` и не входят
+  в декларативный план `build()`. Файл декларации должен вызывать
+  `define*` внутри default-функции, а не на уровне модуля — Node кеширует
+  загруженные модули, поэтому модульные побочные эффекты не должны быть
+  источником деклараций.
 - **OpenAPI документ опционален**: при отсутствии `openApi` или
   `openApi: false` документ не формируется, `TrieRouterOpenApi` не
   регистрируется, `/openapi.json` не создаётся и `build()` не обращается к
@@ -1484,20 +1516,20 @@ npm-зависимостей.
   Валидация запросов при этом всегда включена: `TrieRouterJsonSchema`
   регистрируется в конструкторе, `build()` вызывает `defineSchema` и
   выполняет JSON-разбор `query` независимо от `openApi`.
-- **`filter` валидируется только `TrieRouterJsonSchema`**: handler-ы
-  встроенных операций не вызывают `*ClauseTool` и не проверяют `filter`.
-  JSON-разбор `query` выполняется всегда, поэтому в handler приходит уже
-  разобранное значение; `Repository.find`/memory-адаптер тип `filter`
-  централизованно не проверяют (не-объектная строка может быть
+- **`filter`/`where` валидируются только `TrieRouterJsonSchema`**: handler-ы
+  встроенных операций не вызывают `*ClauseTool` и не проверяют
+  `filter`/`where`. JSON-разбор `query` выполняется всегда, поэтому в
+  handler приходит уже разобранное значение; `Repository.find`/memory-адаптер
+  тип `filter` централизованно не проверяют (не-объектная строка может быть
   проигнорирована). Ошибка аргументов репозитория — `InvalidArgumentError`
   без `statusCode` (`500`), а не `400`; гарантированный `400` по
-  невалидному `filter` даёт валидация `TrieRouterJsonSchema`.
+  невалидному `filter`/`where` даёт валидация `TrieRouterJsonSchema`.
 - **Модель не публикует маршруты сама по себе**: модель без
   `defineResource` не создаёт HTTP-маршрутов, но её проекции (OpenAPI-
   компоненты при включённом `openApi` и именованные JSON Schema) строятся
   для всех объявленных моделей, включая data-only (без
   `datasource`). `defineResource` нужен только для публикации маршрутов.
-  Ресурс с `model` без `expose` публикует все шесть встроенных операций и
+  Ресурс с `model` без `expose` публикует все семь встроенных операций и
   все объявленные `operations`, включая `deleteById`/`replaceById`; массив
   `expose` ограничивает набор, а `expose: []` оставляет модель без
   маршрутов (проекции остаются). Ресурс без `model` содержит только свои
@@ -1540,8 +1572,8 @@ npm-зависимостей.
   через публичный `operations` (`operations.create(ctx)` и т. п.); handler
   самодостаточен в части модели/репозитория/`404`: модель он получает из
   `ctx.meta.resource.model`, репозиторий — из контейнера. `meta.resource`
-  (`{model, path}`) выставляется для всех маршрутов ресурса; `filter` handler
-  не валидирует. Если имя не попало в `expose`, не публикуется ни
+  (`{model, path}`) выставляется для всех маршрутов ресурса; `filter`/`where`
+  handler не валидирует. Если имя не попало в `expose`, не публикуется ни
   встроенная, ни пользовательская операция; совпадение `method` +
   нормализованного полного пути у маршрутов с разными именами — ошибка в
   плане `build()`.
@@ -1571,7 +1603,7 @@ npm-зависимостей.
   задаётся полем `status` (`200–299`), а без него фактический ответ — `200`
   с телом или `204` без тела, при этом OpenAPI документирует `200` (для
   `204` укажите `status: 204`).
-- `filter` передаётся только JSON-строкой; bracket-синтаксис
+- `filter`/`where` передаются только JSON-строкой; bracket-синтаксис
   `filter[where][id]` и повторяющиеся ключи не поддерживаются (штатный
   `RequestQueryParser` вернул бы плоские ключи, для него нужен отдельный
   парсер). Это же правило действует для любого query-поля типа
@@ -1593,7 +1625,7 @@ npm-зависимостей.
 |---|---|
 | 1 | `package.json` с `@e22m4u/js-autoload`, каркас `Application` (wiring, `defineDatasource`/`defineModel`/`defineResource`, асинхронный `build()` с внутренней автозагрузкой, `handleRequest`, `getRouter`, `getRepository`), `hidden`/`readOnly` в `defineModel` через `ModelMetaRegistry` (без наследования `base`), `src/utils/pluralize.js` с тестами (локальная копия, без npm-зависимости) и `defineResource` с необязательной моделью, путём по умолчанию `'/' + pluralize(model)` и локальной проверкой `path`/`expose`/`operations`, `openApi` по умолчанию выключен (маршрут документа только при включённой опции, путь из `openApi.path`), встроенные `find`/`findById`/`create`, проекции через `JsonSchemaGenerator.genSchema`, общий хелпер query-параметра (скаляр → `schema`, object/array → `content['application/json'].schema`) |
 | 2 | `patchById`/`replaceById`/`deleteById`, `filter` как JSON-строка в `meta.jsonSchema.query` (разбор и валидация через `TrieRouterJsonSchema`, без проверки в handler-ах), маппинг `404`, рантайм `hidden`/`readOnly` (компоненты, output/input, включая JSON-разобранные query-объекты), проверка имён `hidden`/`readOnly` в `build()` по эффективному набору свойств |
-| 3 | `src/operations` как публичный экспорт `operations` (handler-ы самодостаточны в части модели/репозитория/`404`: `meta.resource = {model, path}` для всех маршрутов ресурса; `filter` не проверяют), `ResourceRegistry`, локальные ошибки `expose`/`operations`, локальные `preHandler`/`postHandler` операции в `RouteDefinition`, внутренние локальные хуки `removeReadOnly`/`stripHidden`, глобальные `preHandler`/`postHandler` через `TrieRouter.addHook` |
+| 3 | `src/operations` как публичный экспорт `operations` (handler-ы самодостаточны в части модели/репозитория/`404`: `meta.resource = {model, path}` для всех маршрутов ресурса; `filter`/`where` не проверяют), `ResourceRegistry`, локальные ошибки `expose`/`operations`, локальные `preHandler`/`postHandler` операции в `RouteDefinition`, внутренние локальные хуки `removeReadOnly`/`stripHidden`, глобальные `preHandler`/`postHandler` через `TrieRouter.addHook`, операция `count` (`where` → `{count: number}`) |
 | 4 | `operations` ресурса: валидатор декларации (`params`/`query`/`body`/`returns`/`status`/`preHandler`/`postHandler`), `expose` по умолчанию «все допустимые операции», подмена встроенных операций по имени (явный вызов `operations.<name>(ctx)`), ресурс без модели (немодельные операции), query-объекты/массивы и ссылки на модели в `query` (JSON-строка, OpenAPI `content['application/json']`, `Partial` запрещён), проверка дубликатов `method` + нормализованного полного пути в плане `build()` до мутаций (`js-trie-router` — страховка), `ResourceSchemaGenerator`, регистрация проекций всех объявленных моделей (включая data-only) в `build()` — OpenAPI-компоненты при включённом `openApi`, именованные JSON Schema через `TrieRouterJsonSchema.defineSchema` — без замыкания ссылок, компиляция в `meta`, примеры в OpenAPI; тесты на путь документа и отключённый `openApi` |
 | 5 | `README.md` по этому документу, `.d.ts`, пример запуска на `localhost:3000` с `await app.build()`, `autoload` и `http.createServer(app.handleRequest)`; примеры импорта `operations` и локальных/глобальных хуков |
 | 6 | Перед релизом: публичные методы генерации схемы из карты свойств в `js-repository-json-schema` и валидации карты свойств в `js-repository`, перевод `js-backend` с приватных `_mapPropertyToSchema`/`_validateProperty` |
@@ -1631,8 +1663,9 @@ npm-зависимостей.
    проверяются в `build()` по эффективному набору свойств (с учётом `base`),
    сами списки действуют только на объявившей модели.
 7. Единый асинхронный `build()` с внутренней автозагрузкой через
-   `@e22m4u/js-autoload`; каталоги `datasources`, `models`, `resources` в
-   фиксированном порядке, `routes` отсутствует. Публичного `load()` нет;
+   `@e22m4u/js-autoload`; каталоги `datasources`, `models`, `resources`,
+   `routes` в фиксированном порядке; файлы получают `(app, dbs)` или
+   `(app, router)` соответственно. Публичного `load()` нет;
    `define*` после запуска `build()` — ошибка; `handleRequest` до завершения
    `build()` — ошибка конфигурации.
 8. Термины `resources`/`defineResource` сохранены; `collections` не
@@ -1655,14 +1688,14 @@ npm-зависимостей.
     `TrieRouterJsonSchema.defineSchema`, а JSON-разбор query выполняет
     `parseJsonParameters` этого сервиса.
 13. Встроенные операции экспортируются из корня пакета как `operations`
-    (`find`, `findById`, `create`, `patchById`, `replaceById`,
+    (`find`, `findById`, `count`, `create`, `patchById`, `replaceById`,
     `deleteById`). Наследования от встроенной операции нет: пользовательская
     операция полностью заменяет её декларацией; handler встроенной операции
     можно вызвать явно (`operations.create(ctx)`), он самодостаточен в части
     модели/репозитория/`404`: модель получает из `ctx.meta.resource.model`,
     репозиторий — из контейнера. `meta.resource` — внутренний plain-объект
     `{model, path}` (без функций и живых объектов), выставляемый для всех
-    маршрутов ресурса; у ресурса без модели `model` отсутствует. `filter`
+    маршрутов ресурса; у ресурса без модели `model` отсутствует. `filter`/`where`
     handler не проверяет — это делает `TrieRouterJsonSchema` по
     `meta.jsonSchema.query`.
 14. Хуки делегированы `js-trie-router`: глобальные `preHandler`/`postHandler`
@@ -1681,7 +1714,7 @@ npm-зависимостей.
     внутренний хелпер `src/utils/pluralize.js` (копия функции из
     `js-repository-mongodb-adapter`, с тестами), без внешней зависимости;
     путь всегда начинается с `/`.
-17. `filter` встроенных операций валидируется только
+17. `filter`/`where` встроенных операций валидируются только
     `TrieRouterJsonSchema` (JSON-разбор + AJV → `400`); handler-ы не вызывают
     `*ClauseTool`; memory-адаптер может проигнорировать не-объектный
     `filter`.

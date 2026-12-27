@@ -141,12 +141,15 @@ describe('CLI runCli', function () {
           },
         );
         const targetDir = path.join(root, 'my-app');
-        const actionResource = await fs.stat(
-          path.join(targetDir, 'src/resources/action.js'),
+        const routeFile = await fs.stat(
+          path.join(targetDir, 'src/routes/main.js'),
         );
-        expect(actionResource.isFile()).to.be.true;
+        expect(routeFile.isFile()).to.be.true;
         await expect(
           fs.stat(path.join(targetDir, 'src/models')),
+        ).to.be.rejectedWith('ENOENT');
+        await expect(
+          fs.stat(path.join(targetDir, 'swagger')),
         ).to.be.rejectedWith('ENOENT');
       } finally {
         await fs.rm(root, {recursive: true, force: true});
@@ -264,9 +267,7 @@ describe('CLI runCli', function () {
           '--no-install',
         ]);
         expect(stdout).to.include('Project created at');
-        const stat = await fs.stat(
-          path.join(targetDir, 'src/resources/action.js'),
-        );
+        const stat = await fs.stat(path.join(targetDir, 'src/routes/main.js'));
         expect(stat.isFile()).to.be.true;
       } finally {
         await fs.rm(root, {recursive: true, force: true});
