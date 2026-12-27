@@ -6,6 +6,7 @@ import swaggerUiDist from 'swagger-ui-dist';
 import packageJson from './package.json' with {type: 'json'};
 
 const app = new Application({
+  basePath: '/api',
   openApi: {
     path: '/openapi.json',
     info: {

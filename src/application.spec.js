@@ -1,24 +1,26 @@
-import http from 'node:http';
-import fs from 'node:fs/promises';
 import os from 'node:os';
-import path from 'node:path';
-
 import {expect} from 'chai';
-import {
-  DataType,
-  Repository,
-  DefinitionRegistry,
-  InvalidArgumentError,
-  RelationType,
-} from '@e22m4u/js-repository';
+import http from 'node:http';
+import path from 'node:path';
+import fs from 'node:fs/promises';
+import {Application, operations} from './index.js';
+import {ResourceRegistry} from './resource-registry.js';
 import {TrieRouterJsonSchema} from '@e22m4u/js-trie-router-json-schema';
+
 import {
   TrieRouterOpenApi,
   OADocumentBuilder,
 } from '@e22m4u/js-trie-router-openapi';
 
-import {Application, operations} from './index.js';
-import {ResourceRegistry} from './resource-registry.js';
+import {
+  Adapter,
+  DataType,
+  Repository,
+  AdapterLoader,
+  DefinitionRegistry,
+  InvalidArgumentError,
+  RelationType,
+} from '@e22m4u/js-repository';
 
 /**
  * Запустить временный HTTP-сервер приложения.
@@ -1988,6 +1990,191 @@ describe('Application', function () {
         InvalidArgumentError,
         /conflicts/,
       );
+    });
+  });
+
+  describe('primary and foreign key types', function () {
+    it('should resolve implicit PK and FK types from a preloaded memory adapter', async function () {
+      const app = new Application({openApi: true});
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      app.defineModel({
+        name: 'city',
+        datasource: 'db',
+        properties: {name: DataType.STRING},
+      });
+      app.defineModel({
+        name: 'tag',
+        datasource: 'db',
+        properties: {title: DataType.STRING},
+      });
+      app.defineModel({
+        name: 'user',
+        datasource: 'db',
+        relations: {
+          city: {type: RelationType.BELONGS_TO, model: 'city'},
+          tags: {type: RelationType.REFERENCES_MANY, model: 'tag'},
+        },
+      });
+      app.defineResource({model: 'user', expose: ['findById']});
+      await app.build();
+
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const document = builder.getDocumentObjectRef();
+      const userSchema = document.components.schemas.user;
+      expect(userSchema.properties.id).to.eql({type: 'number', examples: [0]});
+      expect(userSchema.properties.cityId).to.eql({
+        type: 'number',
+        examples: [0],
+      });
+      expect(userSchema.properties.tagIds).to.eql({
+        type: 'array',
+        items: {type: 'number'},
+        examples: [[]],
+      });
+      const idParam = document.paths['/users/{id}'].get.parameters.find(
+        p => p.name === 'id',
+      );
+      expect(idParam.schema).to.eql({type: 'number', examples: [0]});
+    });
+
+    it('should resolve implicit PK and FK types from a custom string-PK adapter', async function () {
+      class StringPkAdapter extends Adapter {
+        static defaultPrimaryKeyType = DataType.STRING;
+
+        async findById(modelName, id) {
+          return {id};
+        }
+      }
+      const app = new Application({openApi: true});
+      app
+        .getRouter()
+        .container.get(AdapterLoader)
+        .registerCtor('string-pk', StringPkAdapter);
+      app.defineDatasource({name: 'db', adapter: 'string-pk'});
+      app.defineModel({
+        name: 'city',
+        datasource: 'db',
+        properties: {name: DataType.STRING},
+      });
+      app.defineModel({
+        name: 'tag',
+        datasource: 'db',
+        properties: {title: DataType.STRING},
+      });
+      app.defineModel({
+        name: 'user',
+        datasource: 'db',
+        relations: {
+          city: {type: RelationType.BELONGS_TO, model: 'city'},
+          tags: {type: RelationType.REFERENCES_MANY, model: 'tag'},
+        },
+      });
+      app.defineResource({model: 'user', expose: ['findById']});
+      await app.build();
+
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const document = builder.getDocumentObjectRef();
+      const userSchema = document.components.schemas.user;
+      expect(userSchema.properties.id).to.eql({type: 'string', examples: ['']});
+      expect(userSchema.properties.cityId).to.eql({
+        type: 'string',
+        examples: [''],
+      });
+      expect(userSchema.properties.tagIds).to.eql({
+        type: 'array',
+        items: {type: 'string'},
+        examples: [[]],
+      });
+      const idParam = document.paths['/users/{id}'].get.parameters.find(
+        p => p.name === 'id',
+      );
+      expect(idParam.schema).to.eql({type: 'string', examples: ['']});
+
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/users/abc`);
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.eql({id: 'abc'});
+      });
+    });
+
+    it('should keep an empty schema for implicit PK of an ANY-PK adapter', async function () {
+      class AnyPkAdapter extends Adapter {
+        static defaultPrimaryKeyType = DataType.ANY;
+
+        async findById(modelName, id) {
+          return {id};
+        }
+      }
+      const app = new Application({openApi: true});
+      app
+        .getRouter()
+        .container.get(AdapterLoader)
+        .registerCtor('any-pk', AnyPkAdapter);
+      app.defineDatasource({name: 'db', adapter: 'any-pk'});
+      app.defineModel({name: 'item', datasource: 'db'});
+      app.defineResource({model: 'item', expose: ['findById']});
+      await app.build();
+
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const document = builder.getDocumentObjectRef();
+      expect(document.components.schemas.item.properties.id).to.eql({
+        examples: [''],
+      });
+      const idParam = document.paths['/items/{id}'].get.parameters.find(
+        p => p.name === 'id',
+      );
+      expect(idParam.schema).to.eql({examples: ['']});
+
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/items/abc`);
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.eql({id: 'abc'});
+      });
+    });
+
+    it('should preserve an explicit ANY PK even with a memory adapter', async function () {
+      const app = new Application({openApi: true});
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      app.defineModel({
+        name: 'item',
+        datasource: 'db',
+        properties: {
+          id: {type: DataType.ANY, primaryKey: true},
+        },
+      });
+      app.defineModel({
+        name: 'order',
+        datasource: 'db',
+        relations: {
+          item: {type: RelationType.BELONGS_TO, model: 'item'},
+        },
+      });
+      app.defineResource({model: 'item', expose: ['findById']});
+      await app.build();
+
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const document = builder.getDocumentObjectRef();
+      expect(document.components.schemas.item.properties.id).to.eql({
+        examples: [''],
+      });
+      expect(document.components.schemas.order.properties.itemId).to.eql({
+        examples: [''],
+      });
+      const idParam = document.paths['/items/{id}'].get.parameters.find(
+        p => p.name === 'id',
+      );
+      expect(idParam.schema).to.eql({examples: ['']});
+    });
+
+    it('should reject an unknown adapter during build() before mutating OpenAPI', async function () {
+      const app = new Application({openApi: true});
+      app.defineDatasource({name: 'db', adapter: 'unknown-adapter'});
+      app.defineModel({name: 'user', datasource: 'db'});
+      await expect(app.build()).to.be.rejectedWith(
+        'Adapter "unknown-adapter" is not found.',
+      );
+      const builder = app.getRouter().container.get(OADocumentBuilder);
+      expect(builder.getDocumentObjectRef().components).to.equal(undefined);
     });
   });
 });

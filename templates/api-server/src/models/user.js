@@ -15,7 +15,6 @@ export default (app, dbs) => {
       roles: {
         type: RelationType.REFERENCES_MANY,
         model: 'role',
-        foreignKey: 'roleIds',
       },
     },
   });

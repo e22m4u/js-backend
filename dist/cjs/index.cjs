@@ -1554,6 +1554,35 @@ function getPrimaryKeyPropertyName(modelName, modelDef, propsDef, modelUtils) {
   return entry ? entry[0] : void 0;
 }
 __name(getPrimaryKeyPropertyName, "getPrimaryKeyPropertyName");
+function resolvePrimaryKeyDataType(modelName, pkName, propsDef, modelUtils) {
+  if (!pkName) {
+    return import_js_repository10.DataType.ANY;
+  }
+  if (Object.prototype.hasOwnProperty.call(propsDef, pkName)) {
+    return modelUtils.getDataTypeFromPropertyDefinition(propsDef[pkName]);
+  }
+  return modelUtils.getDataTypeByPropertyName(modelName, pkName) || import_js_repository10.DataType.ANY;
+}
+__name(resolvePrimaryKeyDataType, "resolvePrimaryKeyDataType");
+function createPrimaryKeySchema(dataType) {
+  switch (dataType) {
+    case import_js_repository10.DataType.STRING:
+      return { type: "string" };
+    case import_js_repository10.DataType.NUMBER:
+      return { type: "number" };
+    case import_js_repository10.DataType.BOOLEAN:
+      return { type: "boolean" };
+    case import_js_repository10.DataType.ARRAY:
+      return { type: "array" };
+    case import_js_repository10.DataType.OBJECT:
+      return { type: "object" };
+    case import_js_repository10.DataType.ANY:
+      return {};
+    default:
+      return { type: dataType };
+  }
+}
+__name(createPrimaryKeySchema, "createPrimaryKeySchema");
 function convertRefsToOpenApi(node) {
   if (Array.isArray(node)) {
     node.forEach(convertRefsToOpenApi);
@@ -2203,6 +2232,7 @@ var Application = class {
         this._databaseSchema,
         this._router
       );
+      await this._container.get(import_js_repository10.AdapterLoader).preloadCtorsByRegisteredDatasources();
       const plan = this._createBuildPlan();
       this._applyBuildPlan(plan);
       this._built = true;
@@ -2350,18 +2380,13 @@ var Application = class {
         propsDef,
         modelUtils
       );
-      let pkType = "number";
-      if (pkName) {
-        const pkDataType = modelUtils.getDataTypeByPropertyName(
-          modelName,
-          pkName
-        );
-        if (pkDataType === import_js_repository10.DataType.STRING) {
-          pkType = "string";
-        } else if (pkDataType === import_js_repository10.DataType.NUMBER) {
-          pkType = "number";
-        }
-      }
+      const pkDataType = resolvePrimaryKeyDataType(
+        modelName,
+        pkName,
+        propsDef,
+        modelUtils
+      );
+      const pkSchema = createPrimaryKeySchema(pkDataType);
       const hidden = meta.hidden;
       const readOnly = meta.readOnly;
       const inputExcluded = Array.from(
@@ -2385,7 +2410,7 @@ var Application = class {
         modelDef,
         propsDef,
         pkName,
-        pkType,
+        pkSchema,
         hidden,
         readOnly,
         outputSchema,
@@ -2688,7 +2713,7 @@ var Application = class {
     if (spec.hasId) {
       jsonSchema.params = {
         type: "object",
-        properties: { id: { type: modelInfo.pkType } },
+        properties: { id: (0, import_js_repository10.cloneDeep)(modelInfo.pkSchema) },
         required: ["id"]
       };
     }
@@ -2727,7 +2752,7 @@ var Application = class {
         name: "id",
         in: "path",
         required: true,
-        schema: { type: modelInfo.pkType }
+        schema: (0, import_js_repository10.cloneDeep)(modelInfo.pkSchema)
       });
     }
     if (spec.queryFilter) {

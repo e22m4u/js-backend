@@ -40,6 +40,7 @@ import {
 import {
   DataType,
   cloneDeep,
+  AdapterLoader,
   DatabaseSchema,
   DefinitionRegistry,
   RepositoryRegistry,
@@ -323,6 +324,55 @@ function getPrimaryKeyPropertyName(modelName, modelDef, propsDef, modelUtils) {
       propDef && typeof propDef === 'object' && propDef.primaryKey,
   );
   return entry ? entry[0] : undefined;
+}
+
+/**
+ * Получить тип данных первичного ключа модели.
+ *
+ * Явный первичный ключ сохраняет объявленный тип (включая DataType.ANY).
+ * Неявный первичный ключ уточняется у предзагруженного адаптера.
+ *
+ * @param {string} modelName
+ * @param {string|undefined} pkName
+ * @param {Record<string, any>} propsDef
+ * @param {ModelDefinitionUtils} modelUtils
+ * @returns {string}
+ */
+function resolvePrimaryKeyDataType(modelName, pkName, propsDef, modelUtils) {
+  if (!pkName) {
+    return DataType.ANY;
+  }
+  if (Object.prototype.hasOwnProperty.call(propsDef, pkName)) {
+    return modelUtils.getDataTypeFromPropertyDefinition(propsDef[pkName]);
+  }
+  return (
+    modelUtils.getDataTypeByPropertyName(modelName, pkName) || DataType.ANY
+  );
+}
+
+/**
+ * Схема параметра первичного ключа по типу данных.
+ *
+ * @param {string} dataType
+ * @returns {object}
+ */
+function createPrimaryKeySchema(dataType) {
+  switch (dataType) {
+    case DataType.STRING:
+      return {type: 'string'};
+    case DataType.NUMBER:
+      return {type: 'number'};
+    case DataType.BOOLEAN:
+      return {type: 'boolean'};
+    case DataType.ARRAY:
+      return {type: 'array'};
+    case DataType.OBJECT:
+      return {type: 'object'};
+    case DataType.ANY:
+      return {};
+    default:
+      return {type: dataType};
+  }
 }
 
 /**
@@ -1140,6 +1190,9 @@ export class Application {
         this._databaseSchema,
         this._router,
       );
+      await this._container
+        .get(AdapterLoader)
+        .preloadCtorsByRegisteredDatasources();
       const plan = this._createBuildPlan();
       this._applyBuildPlan(plan);
       this._built = true;
@@ -1301,18 +1354,13 @@ export class Application {
         propsDef,
         modelUtils,
       );
-      let pkType = 'number';
-      if (pkName) {
-        const pkDataType = modelUtils.getDataTypeByPropertyName(
-          modelName,
-          pkName,
-        );
-        if (pkDataType === DataType.STRING) {
-          pkType = 'string';
-        } else if (pkDataType === DataType.NUMBER) {
-          pkType = 'number';
-        }
-      }
+      const pkDataType = resolvePrimaryKeyDataType(
+        modelName,
+        pkName,
+        propsDef,
+        modelUtils,
+      );
+      const pkSchema = createPrimaryKeySchema(pkDataType);
       const hidden = meta.hidden;
       const readOnly = meta.readOnly;
       const inputExcluded = Array.from(
@@ -1336,7 +1384,7 @@ export class Application {
         modelDef,
         propsDef,
         pkName,
-        pkType,
+        pkSchema,
         hidden,
         readOnly,
         outputSchema,
@@ -1658,7 +1706,7 @@ export class Application {
     if (spec.hasId) {
       jsonSchema.params = {
         type: 'object',
-        properties: {id: {type: modelInfo.pkType}},
+        properties: {id: cloneDeep(modelInfo.pkSchema)},
         required: ['id'],
       };
     }
@@ -1698,7 +1746,7 @@ export class Application {
         name: 'id',
         in: 'path',
         required: true,
-        schema: {type: modelInfo.pkType},
+        schema: cloneDeep(modelInfo.pkSchema),
       });
     }
     if (spec.queryFilter) {
