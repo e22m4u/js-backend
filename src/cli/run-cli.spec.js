@@ -121,10 +121,10 @@ describe('CLI runCli', function () {
         expect(output.getValue()).to.not.include('npm install');
         const stat = await fs.stat(path.join(targetDir, 'index.js'));
         expect(stat.isFile()).to.be.true;
-        const userModel = await fs.stat(
-          path.join(targetDir, 'src/models/user.js'),
+        const taskModel = await fs.stat(
+          path.join(targetDir, 'src/models/task.js'),
         );
-        expect(userModel.isFile()).to.be.true;
+        expect(taskModel.isFile()).to.be.true;
       } finally {
         await fs.rm(root, {recursive: true, force: true});
       }
@@ -344,10 +344,10 @@ describe('CLI runCli', function () {
         expect(stdout).to.include('Project created at');
         const stat = await fs.stat(path.join(targetDir, 'swagger/index.html'));
         expect(stat.isFile()).to.be.true;
-        const userModel = await fs.stat(
-          path.join(targetDir, 'src/models/user.js'),
+        const taskModel = await fs.stat(
+          path.join(targetDir, 'src/models/task.js'),
         );
-        expect(userModel.isFile()).to.be.true;
+        expect(taskModel.isFile()).to.be.true;
       } finally {
         await fs.rm(root, {recursive: true, force: true});
       }

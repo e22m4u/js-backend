@@ -13,6 +13,7 @@ import {extractPathParamNames} from './operation-helpers/extract-path-param-name
 import {wrapHandlerWithStatus} from './operation-helpers/wrap-handler-with-status.js';
 import {compileOperationSchemas} from './operation-helpers/compile-operation-schemas.js';
 import {createRemoveReadOnlyHook} from './operation-helpers/create-remove-read-only-hook.js';
+import {validateRouteDeclaration} from './operation-helpers/validate-route-declaration.js';
 import {validateOperationDeclaration} from './operation-helpers/validate-operation-declaration.js';
 
 import {
@@ -508,7 +509,7 @@ function getStatusDescription(statusCode) {
 const DATA_TYPE_VALUES = new Set(Object.values(DataType));
 
 /**
- * Разрешить ссылку на модель в декларации операции.
+ * Разрешить ссылку на модель в декларации операции или маршрута.
  *
  * Возвращает имя модели и имя базовой проекции для ссылки, либо undefined
  * для скалярного типа DataType. Некорректные ссылки приводят к ошибке.
@@ -516,14 +517,14 @@ const DATA_TYPE_VALUES = new Set(Object.values(DataType));
  * @param {string} reference
  * @param {string} context
  * @param {DefinitionRegistry} definitionRegistry
- * @param {string} operationLabel
+ * @param {string} declarationLabel
  * @returns {{model: string, refName: string}|undefined}
  */
 function resolveOperationModelReference(
   reference,
   context,
   definitionRegistry,
-  operationLabel,
+  declarationLabel,
 ) {
   if (typeof reference !== 'string' || !reference) {
     return undefined;
@@ -542,11 +543,10 @@ function resolveOperationModelReference(
         return {model: baseName, refName: `${baseName}PartialInput`};
       }
       throw new InvalidArgumentError(
-        'Partial model reference %v is not allowed in %v ' +
-          'of the operation %v.',
+        'Partial model reference %v is not allowed in %v of the %v.',
         reference,
         context,
-        operationLabel,
+        declarationLabel,
       );
     }
   }
@@ -554,10 +554,10 @@ function resolveOperationModelReference(
     return undefined;
   }
   throw new InvalidArgumentError(
-    'Unknown model reference %v in %v of the operation %v.',
+    'Unknown model reference %v in %v of the %v.',
     reference,
     context,
-    operationLabel,
+    declarationLabel,
   );
 }
 
@@ -760,6 +760,14 @@ export class Application {
   _resourceRegistry;
 
   /**
+   * Custom route definitions declared by defineRoute.
+   *
+   * @type {object[]}
+   * @private
+   */
+  _routeDefinitions = [];
+
+  /**
    * Base path.
    *
    * @type {string}
@@ -914,6 +922,17 @@ export class Application {
   }
 
   /**
+   * Define custom route.
+   *
+   * @param {object} routeDefinition
+   * @returns {this}
+   */
+  defineRoute(routeDefinition) {
+    this._assertConfigMutable();
+    return this._defineRoute(routeDefinition);
+  }
+
+  /**
    * Get repository.
    *
    * @param {string} modelName
@@ -921,26 +940,6 @@ export class Application {
    */
   getRepository(modelName) {
     return this._databaseSchema.getRepository(modelName);
-  }
-
-  /**
-   * Set repository constructor.
-   *
-   * @param {typeof import('@e22m4u/js-repository').Repository} ctor
-   * @returns {this}
-   */
-  setRepositoryCtor(ctor) {
-    this._container.get(RepositoryRegistry).setRepositoryCtor(ctor);
-    return this;
-  }
-
-  /**
-   * Get router.
-   *
-   * @returns {TrieRouter}
-   */
-  getRouter() {
-    return this._router;
   }
 
   /**
@@ -1158,6 +1157,19 @@ export class Application {
   }
 
   /**
+   * Define custom route (internal).
+   *
+   * @param {object} routeDefinition
+   * @returns {this}
+   * @private
+   */
+  _defineRoute(routeDefinition) {
+    validateRouteDeclaration(routeDefinition, this._container);
+    this._routeDefinitions.push(cloneDeep(routeDefinition));
+    return this;
+  }
+
+  /**
    * Build application.
    *
    * @returns {Promise<this>}
@@ -1184,12 +1196,7 @@ export class Application {
   async _buildAsync() {
     try {
       const autoloadApp = this._createAutoloadAppFacade();
-      await loadAutoload(
-        this._autoload,
-        autoloadApp,
-        this._databaseSchema,
-        this._router,
-      );
+      await loadAutoload(this._autoload, autoloadApp);
       await this._container
         .get(AdapterLoader)
         .preloadCtorsByRegisteredDatasources();
@@ -1217,9 +1224,8 @@ export class Application {
       defineModel: modelDefinition => this._defineModel(modelDefinition),
       defineResource: resourceDefinition =>
         this._defineResource(resourceDefinition),
+      defineRoute: routeDefinition => this._defineRoute(routeDefinition),
       getRepository: modelName => this.getRepository(modelName),
-      getRouter: () => this.getRouter(),
-      setRepositoryCtor: ctor => this.setRepositoryCtor(ctor),
     };
   }
 
@@ -1470,10 +1476,17 @@ export class Application {
           : `${resource.path}.${operationName}`;
         validateOperationModelReferences(
           operationDef,
-          operationLabel,
+          `operation ${operationLabel}`,
           definitionRegistry,
         );
       });
+    });
+    this._routeDefinitions.forEach(routeDef => {
+      validateOperationModelReferences(
+        routeDef,
+        this._getRouteLabel(routeDef),
+        definitionRegistry,
+      );
     });
   }
 
@@ -1537,29 +1550,22 @@ export class Application {
     const routeKeys = new Map();
     if (this._openApi.enabled) {
       const docPath = normalizePath(this._openApi.path);
-      routeKeys.set(`GET ${docPath}`, {
-        operationName: 'openApi document',
-        resourceLabel: this._openApi.path,
-      });
+      routeKeys.set(`GET ${docPath}`, 'the OpenAPI document');
     }
-    const registerRoute = (routeDef, operationName, resourceLabel) => {
+    const registerRoute = (routeDef, ownerLabel) => {
       const method = routeDef.method.toUpperCase();
       const key = `${method} ${normalizePath(routeDef.path)}`;
-      const existing = routeKeys.get(key);
-      if (existing) {
+      const existingOwner = routeKeys.get(key);
+      if (existingOwner) {
         throw new InvalidArgumentError(
-          'Route %v %v of the operation %v in the resource %v conflicts ' +
-            'with the operation %v in the resource %v. Change the route ' +
-            'or select the required operation name in expose.',
+          'Route %v %v conflicts with %v. Change the route or select the ' +
+            'required operation name in expose.',
           method,
           routeDef.path,
-          operationName,
-          resourceLabel,
-          existing.operationName,
-          existing.resourceLabel,
+          existingOwner,
         );
       }
-      routeKeys.set(key, {operationName, resourceLabel});
+      routeKeys.set(key, ownerLabel);
       routeDefs.push(routeDef);
     };
     for (const resource of this._resourceRegistry.getModelResources()) {
@@ -1574,6 +1580,9 @@ export class Application {
     for (const resource of this._resourceRegistry.getCustomResources()) {
       this._planCustomResourceRoutes(resource, registerRoute, openApiData);
     }
+    this._routeDefinitions.forEach(routeDef => {
+      this._planRoute(routeDef, registerRoute);
+    });
     return routeDefs;
   }
 
@@ -1860,7 +1869,11 @@ export class Application {
     if (stripHidden) {
       routeDef.postHandler = stripHidden;
     }
-    registerRoute(routeDef, operationName, this._getResourceLabel(resource));
+    registerRoute(
+      routeDef,
+      `the operation ${operationName} of the resource ` +
+        `${this._getResourceLabel(resource)}`,
+    );
   }
 
   /**
@@ -1980,11 +1993,11 @@ export class Application {
         reference,
         context,
         definitionRegistry,
-        operationLabel,
+        `operation ${operationLabel}`,
       );
     const pathParamNames = extractPathParamNames(
       operationDef.path,
-      operationName,
+      `operation ${operationName}`,
     );
     const schemas = compileOperationSchemas(
       operationDef,
@@ -2046,6 +2059,76 @@ export class Application {
     if (postHandlers.length > 0) {
       routeDef.postHandler = postHandlers;
     }
-    registerRoute(routeDef, operationName, this._getResourceLabel(resource));
+    registerRoute(
+      routeDef,
+      `the operation ${operationName} of the resource ` +
+        `${this._getResourceLabel(resource)}`,
+    );
+  }
+
+  /**
+   * Get custom route label for error messages.
+   *
+   * @param {object} routeDef
+   * @returns {string}
+   * @private
+   */
+  _getRouteLabel(routeDef) {
+    return `route ${routeDef.method.toUpperCase()} ${routeDef.path}`;
+  }
+
+  /**
+   * Plan a custom route declared by defineRoute.
+   *
+   * @param {object} routeDef
+   * @param {Function} registerRoute
+   * @private
+   */
+  _planRoute(routeDef, registerRoute) {
+    const method = routeDef.method.toUpperCase();
+    const routePath = normalizePath(routeDef.path);
+    const routeLabel = this._getRouteLabel(routeDef);
+    const definitionRegistry = this._container.get(DefinitionRegistry);
+    const generator = this._container.get(ResourceSchemaGenerator);
+    const resolveReference = (reference, context) =>
+      resolveOperationModelReference(
+        reference,
+        context,
+        definitionRegistry,
+        routeLabel,
+      );
+    const pathParamNames = extractPathParamNames(routeDef.path, routeLabel);
+    const schemas = compileOperationSchemas(
+      routeDef,
+      pathParamNames,
+      generator,
+      resolveReference,
+    );
+    const plannedRouteDef = {
+      method,
+      path: routePath,
+      handler: routeDef.handler,
+    };
+    const jsonSchema = {};
+    if (schemas.paramsSchema) {
+      jsonSchema.params = schemas.paramsSchema;
+    }
+    if (schemas.querySchema) {
+      jsonSchema.query = schemas.querySchema;
+    }
+    if (schemas.bodySchema) {
+      jsonSchema.body = schemas.bodySchema;
+    }
+    if (Object.keys(jsonSchema).length > 0) {
+      plannedRouteDef.meta = {jsonSchema};
+    }
+    const removeReadOnly = createRemoveReadOnlyHook(
+      schemas.bodyTree,
+      schemas.queryTree,
+    );
+    if (removeReadOnly) {
+      plannedRouteDef.preHandler = [removeReadOnly];
+    }
+    registerRoute(plannedRouteDef, 'the route declared by defineRoute');
   }
 }

@@ -8,11 +8,11 @@ import {
 } from '@e22m4u/js-repository';
 
 /**
- * Допустимые HTTP-методы операции.
+ * Допустимые HTTP-методы операции или маршрута.
  *
  * @type {string[]}
  */
-const OPERATION_HTTP_METHODS = [
+export const OPERATION_HTTP_METHODS = [
   'GET',
   'HEAD',
   'POST',
@@ -61,14 +61,19 @@ function validateHooksOption(value, optionName, operationName) {
 }
 
 /**
- * Проверить карту свойств группы операции.
+ * Проверить карту свойств группы операции или маршрута.
  *
  * @param {object} propertyMap
  * @param {string} groupName
- * @param {string} operationName
+ * @param {string} declarationLabel
  * @param {object|undefined} container
  */
-function validatePropertyMap(propertyMap, groupName, operationName, container) {
+export function validatePropertyMap(
+  propertyMap,
+  groupName,
+  declarationLabel,
+  container,
+) {
   const validator = container
     ? container.get(PropertiesDefinitionValidator)
     : undefined;
@@ -78,18 +83,18 @@ function validatePropertyMap(propertyMap, groupName, operationName, container) {
       storageKeys.forEach(storageKey => {
         if (storageKey in propertyDef) {
           throw new InvalidArgumentError(
-            'Option %v of the property %v in the operation %v ' +
+            'Option %v of the property %v in the %v ' +
               'must not be provided in %v.',
             storageKey,
             propertyName,
-            operationName,
+            declarationLabel,
             groupName,
           );
         }
       });
     }
     if (validator && typeof validator._validateProperty === 'function') {
-      validator._validateProperty(operationName, propertyName, propertyDef);
+      validator._validateProperty(declarationLabel, propertyName, propertyDef);
     }
     if (groupName === 'params') {
       const propertyType =
@@ -101,10 +106,10 @@ function validatePropertyMap(propertyMap, groupName, operationName, container) {
         propertyDef?.itemType === 'object'
       ) {
         throw new InvalidArgumentError(
-          'Property %v of the operation %v in "params" must have ' +
+          'Property %v of the %v in "params" must have ' +
             'a scalar type or an array of scalar types.',
           propertyName,
-          operationName,
+          declarationLabel,
         );
       }
     }
@@ -116,19 +121,19 @@ function validatePropertyMap(propertyMap, groupName, operationName, container) {
  *
  * @param {*} value
  * @param {string} optionName
- * @param {string} operationName
+ * @param {string} declarationLabel
  */
-function validateRootDeclaration(value, optionName, operationName) {
+export function validateRootDeclaration(value, optionName, declarationLabel) {
   if (value === undefined) {
     return;
   }
   if (typeof value === 'string') {
     if (!value) {
       throw new InvalidArgumentError(
-        'Option %v of the operation %v must be a non-empty String, ' +
+        'Option %v of the %v must be a non-empty String, ' +
           'an Object or an Array, but %v was given.',
         optionName,
-        operationName,
+        declarationLabel,
         value,
       );
     }
@@ -144,10 +149,10 @@ function validateRootDeclaration(value, optionName, operationName) {
     }
   }
   throw new InvalidArgumentError(
-    'Option %v of the operation %v must be a non-empty String, ' +
+    'Option %v of the %v must be a non-empty String, ' +
       'an Object or an Array with a single item, but %v was given.',
     optionName,
-    operationName,
+    declarationLabel,
     value,
   );
 }
@@ -177,6 +182,7 @@ export function validateOperationDeclaration(
       operationDef,
     );
   }
+  const declarationLabel = `operation ${operationName}`;
   const {method, path} = operationDef;
   if (!method || typeof method !== 'string') {
     throw new InvalidArgumentError(
@@ -266,27 +272,32 @@ export function validateOperationDeclaration(
     validatePropertyMap(
       operationDef.params,
       'params',
-      operationName,
+      declarationLabel,
       container,
     );
   }
   if (operationDef.query !== undefined) {
-    validatePropertyMap(operationDef.query, 'query', operationName, container);
+    validatePropertyMap(
+      operationDef.query,
+      'query',
+      declarationLabel,
+      container,
+    );
   }
   if (isPlainObject(operationDef.body)) {
-    validatePropertyMap(operationDef.body, 'body', operationName, container);
+    validatePropertyMap(operationDef.body, 'body', declarationLabel, container);
   }
   if (isPlainObject(operationDef.returns)) {
     validatePropertyMap(
       operationDef.returns,
       'returns',
-      operationName,
+      declarationLabel,
       container,
     );
   }
-  validateRootDeclaration(operationDef.body, 'body', operationName);
-  validateRootDeclaration(operationDef.returns, 'returns', operationName);
-  const pathParamNames = extractPathParamNames(path, operationName);
+  validateRootDeclaration(operationDef.body, 'body', declarationLabel);
+  validateRootDeclaration(operationDef.returns, 'returns', declarationLabel);
+  const pathParamNames = extractPathParamNames(path, declarationLabel);
   const paramsDef = operationDef.params || {};
   pathParamNames.forEach(paramName => {
     if (!Object.prototype.hasOwnProperty.call(paramsDef, paramName)) {

@@ -32,11 +32,11 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var index_exports = {};
 __export(index_exports, {
   Application: () => Application,
-  DataType: () => import_js_repository11.DataType,
-  InvalidArgumentError: () => import_js_repository11.InvalidArgumentError,
+  DataType: () => import_js_repository12.DataType,
+  InvalidArgumentError: () => import_js_repository12.InvalidArgumentError,
   NotFoundError: () => NotFoundError,
-  RelationType: () => import_js_repository11.RelationType,
-  Repository: () => import_js_repository11.Repository,
+  RelationType: () => import_js_repository12.RelationType,
+  Repository: () => import_js_repository12.Repository,
   operations: () => operations
 });
 module.exports = __toCommonJS(index_exports);
@@ -541,14 +541,7 @@ async function checkDirectory(dirPath, optionLabel) {
   return true;
 }
 __name(checkDirectory, "checkDirectory");
-function getInvokeArgs(subdir, app, dbs, router) {
-  if (subdir === "routes") {
-    return [app, router];
-  }
-  return [app, dbs];
-}
-__name(getInvokeArgs, "getInvokeArgs");
-async function loadAutoload(autoload, app, dbs, router) {
+async function loadAutoload(autoload, app) {
   if (autoload === void 0) {
     return;
   }
@@ -558,10 +551,7 @@ async function loadAutoload(autoload, app, dbs, router) {
       const dirPath = import_node_path.default.join(autoload, subdir);
       const exists = await checkDirectory(dirPath, void 0);
       if (exists) {
-        await (0, import_js_autoload.invokeFromDir)(
-          dirPath,
-          ...getInvokeArgs(subdir, app, dbs, router)
-        );
+        await (0, import_js_autoload.invokeFromDir)(dirPath, app);
       }
     }
     return;
@@ -572,7 +562,7 @@ async function loadAutoload(autoload, app, dbs, router) {
       continue;
     }
     await checkDirectory(dirPath, `autoload.${subdir}`);
-    await (0, import_js_autoload.invokeFromDir)(dirPath, ...getInvokeArgs(subdir, app, dbs, router));
+    await (0, import_js_autoload.invokeFromDir)(dirPath, app);
   }
 }
 __name(loadAutoload, "loadAutoload");
@@ -876,7 +866,7 @@ __name(createStripHiddenHook, "createStripHiddenHook");
 
 // src/operation-helpers/extract-path-param-names.js
 var import_js_repository8 = require("@e22m4u/js-repository");
-function extractPathParamNames(path2, operationName) {
+function extractPathParamNames(path2, declarationLabel) {
   const names = [];
   for (const segment of path2.split("/")) {
     if (!segment.startsWith(":")) {
@@ -885,8 +875,8 @@ function extractPathParamNames(path2, operationName) {
     const name = segment.slice(1);
     if (!name || !/^[A-Za-z0-9_]+$/.test(name)) {
       throw new import_js_repository8.InvalidArgumentError(
-        "Operation %v has an invalid path parameter %v.",
-        operationName,
+        "%v has an invalid path parameter %v.",
+        declarationLabel,
         segment
       );
     }
@@ -1099,6 +1089,9 @@ function createRemoveReadOnlyHook(bodyTree, queryTree) {
 }
 __name(createRemoveReadOnlyHook, "createRemoveReadOnlyHook");
 
+// src/operation-helpers/validate-route-declaration.js
+var import_js_repository10 = require("@e22m4u/js-repository");
+
 // src/operation-helpers/validate-operation-declaration.js
 var import_js_repository9 = require("@e22m4u/js-repository");
 var OPERATION_HTTP_METHODS = [
@@ -1139,7 +1132,7 @@ function validateHooksOption(value, optionName, operationName) {
   });
 }
 __name(validateHooksOption, "validateHooksOption");
-function validatePropertyMap(propertyMap, groupName, operationName, container) {
+function validatePropertyMap(propertyMap, groupName, declarationLabel, container) {
   const validator = container ? container.get(import_js_repository9.PropertiesDefinitionValidator) : void 0;
   const storageKeys = ["primaryKey", "columnName", "columnType", "unique"];
   for (const [propertyName, propertyDef] of Object.entries(propertyMap)) {
@@ -1147,41 +1140,41 @@ function validatePropertyMap(propertyMap, groupName, operationName, container) {
       storageKeys.forEach((storageKey) => {
         if (storageKey in propertyDef) {
           throw new import_js_repository9.InvalidArgumentError(
-            "Option %v of the property %v in the operation %v must not be provided in %v.",
+            "Option %v of the property %v in the %v must not be provided in %v.",
             storageKey,
             propertyName,
-            operationName,
+            declarationLabel,
             groupName
           );
         }
       });
     }
     if (validator && typeof validator._validateProperty === "function") {
-      validator._validateProperty(operationName, propertyName, propertyDef);
+      validator._validateProperty(declarationLabel, propertyName, propertyDef);
     }
     if (groupName === "params") {
       const propertyType = typeof propertyDef === "string" ? propertyDef : propertyDef?.type;
       if (propertyType === "object" || propertyDef?.model || propertyDef?.itemModel || propertyDef?.itemType === "object") {
         throw new import_js_repository9.InvalidArgumentError(
-          'Property %v of the operation %v in "params" must have a scalar type or an array of scalar types.',
+          'Property %v of the %v in "params" must have a scalar type or an array of scalar types.',
           propertyName,
-          operationName
+          declarationLabel
         );
       }
     }
   }
 }
 __name(validatePropertyMap, "validatePropertyMap");
-function validateRootDeclaration(value, optionName, operationName) {
+function validateRootDeclaration(value, optionName, declarationLabel) {
   if (value === void 0) {
     return;
   }
   if (typeof value === "string") {
     if (!value) {
       throw new import_js_repository9.InvalidArgumentError(
-        "Option %v of the operation %v must be a non-empty String, an Object or an Array, but %v was given.",
+        "Option %v of the %v must be a non-empty String, an Object or an Array, but %v was given.",
         optionName,
-        operationName,
+        declarationLabel,
         value
       );
     }
@@ -1197,9 +1190,9 @@ function validateRootDeclaration(value, optionName, operationName) {
     }
   }
   throw new import_js_repository9.InvalidArgumentError(
-    "Option %v of the operation %v must be a non-empty String, an Object or an Array with a single item, but %v was given.",
+    "Option %v of the %v must be a non-empty String, an Object or an Array with a single item, but %v was given.",
     optionName,
-    operationName,
+    declarationLabel,
     value
   );
 }
@@ -1218,6 +1211,7 @@ function validateOperationDeclaration(operationName, operationDef, container = v
       operationDef
     );
   }
+  const declarationLabel = `operation ${operationName}`;
   const { method, path: path2 } = operationDef;
   if (!method || typeof method !== "string") {
     throw new import_js_repository9.InvalidArgumentError(
@@ -1290,27 +1284,32 @@ function validateOperationDeclaration(operationName, operationDef, container = v
     validatePropertyMap(
       operationDef.params,
       "params",
-      operationName,
+      declarationLabel,
       container
     );
   }
   if (operationDef.query !== void 0) {
-    validatePropertyMap(operationDef.query, "query", operationName, container);
+    validatePropertyMap(
+      operationDef.query,
+      "query",
+      declarationLabel,
+      container
+    );
   }
   if (isPlainObject(operationDef.body)) {
-    validatePropertyMap(operationDef.body, "body", operationName, container);
+    validatePropertyMap(operationDef.body, "body", declarationLabel, container);
   }
   if (isPlainObject(operationDef.returns)) {
     validatePropertyMap(
       operationDef.returns,
       "returns",
-      operationName,
+      declarationLabel,
       container
     );
   }
-  validateRootDeclaration(operationDef.body, "body", operationName);
-  validateRootDeclaration(operationDef.returns, "returns", operationName);
-  const pathParamNames = extractPathParamNames(path2, operationName);
+  validateRootDeclaration(operationDef.body, "body", declarationLabel);
+  validateRootDeclaration(operationDef.returns, "returns", declarationLabel);
+  const pathParamNames = extractPathParamNames(path2, declarationLabel);
   const paramsDef = operationDef.params || {};
   pathParamNames.forEach((paramName) => {
     if (!Object.prototype.hasOwnProperty.call(paramsDef, paramName)) {
@@ -1323,6 +1322,110 @@ function validateOperationDeclaration(operationName, operationDef, container = v
   });
 }
 __name(validateOperationDeclaration, "validateOperationDeclaration");
+
+// src/operation-helpers/validate-route-declaration.js
+var ROUTE_OPTION_NAMES = [
+  "method",
+  "path",
+  "params",
+  "query",
+  "body",
+  "handler"
+];
+function validateRouteDeclaration(routeDefinition, container = void 0) {
+  if (!isPlainObject(routeDefinition)) {
+    throw new import_js_repository10.InvalidArgumentError(
+      "Route definition must be an Object, but %v was given.",
+      routeDefinition
+    );
+  }
+  for (const optionName of Object.keys(routeDefinition)) {
+    if (!ROUTE_OPTION_NAMES.includes(optionName)) {
+      throw new import_js_repository10.InvalidArgumentError(
+        "Option %v is not supported in the route definition.",
+        optionName
+      );
+    }
+  }
+  const { method, path: path2 } = routeDefinition;
+  if (!method || typeof method !== "string") {
+    throw new import_js_repository10.InvalidArgumentError(
+      'Route requires the option "method" to be a non-empty String, but %v was given.',
+      method
+    );
+  }
+  if (!OPERATION_HTTP_METHODS.includes(method.toUpperCase())) {
+    throw new import_js_repository10.InvalidArgumentError(
+      'Option "method" of the route must be one of HTTP methods: %l, but %v was given.',
+      OPERATION_HTTP_METHODS,
+      method
+    );
+  }
+  if (path2 === void 0) {
+    throw new import_js_repository10.InvalidArgumentError('Route requires the option "path".');
+  }
+  validatePathOption(path2, "path");
+  const routeLabel = `${method.toUpperCase()} ${path2}`;
+  const declarationLabel = `route ${routeLabel}`;
+  if (typeof routeDefinition.handler !== "function") {
+    throw new import_js_repository10.InvalidArgumentError(
+      'Route %v requires the option "handler" to be a Function, but %v was given.',
+      routeLabel,
+      routeDefinition.handler
+    );
+  }
+  if (routeDefinition.params !== void 0 && !isPlainObject(routeDefinition.params)) {
+    throw new import_js_repository10.InvalidArgumentError(
+      'Option "params" of the route %v must be an Object, but %v was given.',
+      routeLabel,
+      routeDefinition.params
+    );
+  }
+  if (routeDefinition.query !== void 0 && !isPlainObject(routeDefinition.query)) {
+    throw new import_js_repository10.InvalidArgumentError(
+      'Option "query" of the route %v must be an Object, but %v was given.',
+      routeLabel,
+      routeDefinition.query
+    );
+  }
+  if (routeDefinition.params !== void 0) {
+    validatePropertyMap(
+      routeDefinition.params,
+      "params",
+      declarationLabel,
+      container
+    );
+  }
+  if (routeDefinition.query !== void 0) {
+    validatePropertyMap(
+      routeDefinition.query,
+      "query",
+      declarationLabel,
+      container
+    );
+  }
+  if (isPlainObject(routeDefinition.body)) {
+    validatePropertyMap(
+      routeDefinition.body,
+      "body",
+      declarationLabel,
+      container
+    );
+  }
+  validateRootDeclaration(routeDefinition.body, "body", declarationLabel);
+  const pathParamNames = extractPathParamNames(path2, declarationLabel);
+  const paramsDef = routeDefinition.params || {};
+  pathParamNames.forEach((paramName) => {
+    if (!Object.prototype.hasOwnProperty.call(paramsDef, paramName)) {
+      throw new import_js_repository10.InvalidArgumentError(
+        'Route %v has a path parameter %v that is not declared in "params".',
+        routeLabel,
+        paramName
+      );
+    }
+  });
+}
+__name(validateRouteDeclaration, "validateRouteDeclaration");
 
 // src/utils/apply-base-path.js
 function normalizePath(path2) {
@@ -1352,7 +1455,7 @@ __name(applyBasePath, "applyBasePath");
 // src/application.js
 var import_js_trie_router_openapi = require("@e22m4u/js-trie-router-openapi");
 var import_js_trie_router = require("@e22m4u/js-trie-router");
-var import_js_repository10 = require("@e22m4u/js-repository");
+var import_js_repository11 = require("@e22m4u/js-repository");
 var BUILTIN_OPERATION_NAMES = [
   "find",
   "findById",
@@ -1465,7 +1568,7 @@ function normalizeBasePathOption(value) {
     return "";
   }
   if (typeof value !== "string") {
-    throw new import_js_repository10.InvalidArgumentError(
+    throw new import_js_repository11.InvalidArgumentError(
       'Option "basePath" must be a String, but %v was given.',
       value
     );
@@ -1474,13 +1577,13 @@ function normalizeBasePathOption(value) {
     return "";
   }
   if (!value.startsWith("/")) {
-    throw new import_js_repository10.InvalidArgumentError(
+    throw new import_js_repository11.InvalidArgumentError(
       'Option "basePath" must start with "/", but %v was given.',
       value
     );
   }
   if (value.includes("?") || value.includes("#")) {
-    throw new import_js_repository10.InvalidArgumentError(
+    throw new import_js_repository11.InvalidArgumentError(
       'Option "basePath" must be a path without query or hash, but %v was given.',
       value
     );
@@ -1497,7 +1600,7 @@ function normalizeOpenApiOption(value) {
     return { enabled: true, path: "/openapi.json", document: void 0 };
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new import_js_repository10.InvalidArgumentError(
+    throw new import_js_repository11.InvalidArgumentError(
       'Option "openApi" must be a Boolean or an Object, but %v was given.',
       value
     );
@@ -1507,12 +1610,12 @@ function normalizeOpenApiOption(value) {
   let document;
   if (value.info !== void 0) {
     if (!value.info || typeof value.info !== "object" || Array.isArray(value.info)) {
-      throw new import_js_repository10.InvalidArgumentError(
+      throw new import_js_repository11.InvalidArgumentError(
         'Option "openApi.info" must be an Object, but %v was given.',
         value.info
       );
     }
-    document = { info: (0, import_js_repository10.cloneDeep)(value.info) };
+    document = { info: (0, import_js_repository11.cloneDeep)(value.info) };
   }
   return { enabled: true, path: docPath, document };
 }
@@ -1525,7 +1628,7 @@ function normalizeHooksOption(value, optionName) {
     return [value];
   }
   if (!Array.isArray(value)) {
-    throw new import_js_repository10.InvalidArgumentError(
+    throw new import_js_repository11.InvalidArgumentError(
       "Option %v must be a Function or an Array of Functions, but %v was given.",
       optionName,
       value
@@ -1533,7 +1636,7 @@ function normalizeHooksOption(value, optionName) {
   }
   value.forEach((hook, index) => {
     if (typeof hook !== "function") {
-      throw new import_js_repository10.InvalidArgumentError(
+      throw new import_js_repository11.InvalidArgumentError(
         "Element %d of the option %v must be a Function, but %v was given.",
         index,
         optionName,
@@ -1556,27 +1659,27 @@ function getPrimaryKeyPropertyName(modelName, modelDef, propsDef, modelUtils) {
 __name(getPrimaryKeyPropertyName, "getPrimaryKeyPropertyName");
 function resolvePrimaryKeyDataType(modelName, pkName, propsDef, modelUtils) {
   if (!pkName) {
-    return import_js_repository10.DataType.ANY;
+    return import_js_repository11.DataType.ANY;
   }
   if (Object.prototype.hasOwnProperty.call(propsDef, pkName)) {
     return modelUtils.getDataTypeFromPropertyDefinition(propsDef[pkName]);
   }
-  return modelUtils.getDataTypeByPropertyName(modelName, pkName) || import_js_repository10.DataType.ANY;
+  return modelUtils.getDataTypeByPropertyName(modelName, pkName) || import_js_repository11.DataType.ANY;
 }
 __name(resolvePrimaryKeyDataType, "resolvePrimaryKeyDataType");
 function createPrimaryKeySchema(dataType) {
   switch (dataType) {
-    case import_js_repository10.DataType.STRING:
+    case import_js_repository11.DataType.STRING:
       return { type: "string" };
-    case import_js_repository10.DataType.NUMBER:
+    case import_js_repository11.DataType.NUMBER:
       return { type: "number" };
-    case import_js_repository10.DataType.BOOLEAN:
+    case import_js_repository11.DataType.BOOLEAN:
       return { type: "boolean" };
-    case import_js_repository10.DataType.ARRAY:
+    case import_js_repository11.DataType.ARRAY:
       return { type: "array" };
-    case import_js_repository10.DataType.OBJECT:
+    case import_js_repository11.DataType.OBJECT:
       return { type: "object" };
-    case import_js_repository10.DataType.ANY:
+    case import_js_repository11.DataType.ANY:
       return {};
     default:
       return { type: dataType };
@@ -1601,7 +1704,7 @@ function convertRefsToOpenApi(node) {
 }
 __name(convertRefsToOpenApi, "convertRefsToOpenApi");
 function createOpenApiSchemaCopy(schema) {
-  const copy = (0, import_js_repository10.cloneDeep)(schema);
+  const copy = (0, import_js_repository11.cloneDeep)(schema);
   convertRefsToOpenApi(copy);
   return copy;
 }
@@ -1665,8 +1768,8 @@ function getStatusDescription(statusCode) {
   return import_node_http.STATUS_CODES[statusCode] || String(statusCode);
 }
 __name(getStatusDescription, "getStatusDescription");
-var DATA_TYPE_VALUES = new Set(Object.values(import_js_repository10.DataType));
-function resolveOperationModelReference(reference, context, definitionRegistry, operationLabel) {
+var DATA_TYPE_VALUES = new Set(Object.values(import_js_repository11.DataType));
+function resolveOperationModelReference(reference, context, definitionRegistry, declarationLabel) {
   if (typeof reference !== "string" || !reference) {
     return void 0;
   }
@@ -1683,22 +1786,22 @@ function resolveOperationModelReference(reference, context, definitionRegistry, 
       if (context === "body") {
         return { model: baseName, refName: `${baseName}PartialInput` };
       }
-      throw new import_js_repository10.InvalidArgumentError(
-        "Partial model reference %v is not allowed in %v of the operation %v.",
+      throw new import_js_repository11.InvalidArgumentError(
+        "Partial model reference %v is not allowed in %v of the %v.",
         reference,
         context,
-        operationLabel
+        declarationLabel
       );
     }
   }
   if (DATA_TYPE_VALUES.has(reference)) {
     return void 0;
   }
-  throw new import_js_repository10.InvalidArgumentError(
-    "Unknown model reference %v in %v of the operation %v.",
+  throw new import_js_repository11.InvalidArgumentError(
+    "Unknown model reference %v in %v of the %v.",
     reference,
     context,
-    operationLabel
+    declarationLabel
   );
 }
 __name(resolveOperationModelReference, "resolveOperationModelReference");
@@ -1842,6 +1945,13 @@ var Application = class {
    */
   _resourceRegistry;
   /**
+   * Custom route definitions declared by defineRoute.
+   *
+   * @type {object[]}
+   * @private
+   */
+  _routeDefinitions = [];
+  /**
    * Base path.
    *
    * @type {string}
@@ -1900,7 +2010,7 @@ var Application = class {
       options = {};
     }
     if (!options || typeof options !== "object" || Array.isArray(options)) {
-      throw new import_js_repository10.InvalidArgumentError(
+      throw new import_js_repository11.InvalidArgumentError(
         'Parameter "options" must be an Object, but %v was given.',
         options
       );
@@ -1919,8 +2029,8 @@ var Application = class {
     this._router = new import_js_trie_router.TrieRouter();
     this._container = this._router.container;
     this._container.set(import_js_trie_router.TrieRouter, this._router);
-    this._databaseSchema = this._container.get(import_js_repository10.DatabaseSchema);
-    this._container.get(import_js_repository10.RepositoryRegistry);
+    this._databaseSchema = this._container.get(import_js_repository11.DatabaseSchema);
+    this._container.get(import_js_repository11.RepositoryRegistry);
     this._modelMetaRegistry = new ModelMetaRegistry();
     this._resourceRegistry = new ResourceRegistry();
     this._container.set(ModelMetaRegistry, this._modelMetaRegistry);
@@ -1979,6 +2089,16 @@ var Application = class {
     return this._defineResource(resourceDefinition);
   }
   /**
+   * Define custom route.
+   *
+   * @param {object} routeDefinition
+   * @returns {this}
+   */
+  defineRoute(routeDefinition) {
+    this._assertConfigMutable();
+    return this._defineRoute(routeDefinition);
+  }
+  /**
    * Get repository.
    *
    * @param {string} modelName
@@ -1986,24 +2106,6 @@ var Application = class {
    */
   getRepository(modelName) {
     return this._databaseSchema.getRepository(modelName);
-  }
-  /**
-   * Set repository constructor.
-   *
-   * @param {typeof import('@e22m4u/js-repository').Repository} ctor
-   * @returns {this}
-   */
-  setRepositoryCtor(ctor) {
-    this._container.get(import_js_repository10.RepositoryRegistry).setRepositoryCtor(ctor);
-    return this;
-  }
-  /**
-   * Get router.
-   *
-   * @returns {TrieRouter}
-   */
-  getRouter() {
-    return this._router;
   }
   /**
    * Handle HTTP request.
@@ -2014,7 +2116,7 @@ var Application = class {
    */
   async handleRequest(request, response) {
     if (!this._built) {
-      const error = new import_js_repository10.InvalidArgumentError(
+      const error = new import_js_repository11.InvalidArgumentError(
         "Application is not built. Call and await app.build() before handling requests."
       );
       this._router.getService(import_js_trie_router.RouterErrorSender).send(request, response, error);
@@ -2029,7 +2131,7 @@ var Application = class {
    */
   _assertConfigMutable() {
     if (this._buildStarted) {
-      throw new import_js_repository10.InvalidArgumentError(
+      throw new import_js_repository11.InvalidArgumentError(
         "Application configuration is fixed after build() has been started."
       );
     }
@@ -2054,7 +2156,7 @@ var Application = class {
    */
   _defineModel(modelDefinition) {
     if (!modelDefinition || typeof modelDefinition !== "object" || Array.isArray(modelDefinition)) {
-      throw new import_js_repository10.InvalidArgumentError(
+      throw new import_js_repository11.InvalidArgumentError(
         "Model definition must be an Object, but %v was given.",
         modelDefinition
       );
@@ -2083,7 +2185,7 @@ var Application = class {
    */
   _defineResource(resourceDefinition) {
     if (!resourceDefinition || typeof resourceDefinition !== "object" || Array.isArray(resourceDefinition)) {
-      throw new import_js_repository10.InvalidArgumentError(
+      throw new import_js_repository11.InvalidArgumentError(
         "Resource definition must be an Object, but %v was given.",
         resourceDefinition
       );
@@ -2097,13 +2199,13 @@ var Application = class {
     let modelName;
     if (modelDef !== void 0) {
       if (typeof modelDef !== "string" || !modelDef) {
-        throw new import_js_repository10.InvalidArgumentError(
+        throw new import_js_repository11.InvalidArgumentError(
           'Option "model" of the resource must be a non-empty String, but %v was given.',
           modelDef
         );
       }
       if (this._resourceRegistry.hasModelResource(modelDef)) {
-        throw new import_js_repository10.InvalidArgumentError(
+        throw new import_js_repository11.InvalidArgumentError(
           "Resource for the model %v is already defined.",
           modelDef
         );
@@ -2113,7 +2215,7 @@ var Application = class {
     let resourcePath = pathDef;
     if (resourcePath === void 0) {
       if (modelName === void 0) {
-        throw new import_js_repository10.InvalidArgumentError(
+        throw new import_js_repository11.InvalidArgumentError(
           'Resource without "model" requires the option "path".'
         );
       }
@@ -2122,7 +2224,7 @@ var Application = class {
     validatePathOption(resourcePath, "path");
     if (opsDef !== void 0) {
       if (!opsDef || typeof opsDef !== "object" || Array.isArray(opsDef)) {
-        throw new import_js_repository10.InvalidArgumentError(
+        throw new import_js_repository11.InvalidArgumentError(
           'Option "operations" of the resource must be an Object, but %v was given.',
           opsDef
         );
@@ -2130,12 +2232,12 @@ var Application = class {
     }
     if (modelName === void 0) {
       if (opsDef === void 0) {
-        throw new import_js_repository10.InvalidArgumentError(
+        throw new import_js_repository11.InvalidArgumentError(
           'Resource without "model" requires the option "operations".'
         );
       }
       if (Object.keys(opsDef).length === 0) {
-        throw new import_js_repository10.InvalidArgumentError(
+        throw new import_js_repository11.InvalidArgumentError(
           'Option "operations" of the resource without "model" must not be empty.'
         );
       }
@@ -2162,21 +2264,21 @@ var Application = class {
     }
     if (expose !== void 0) {
       if (!Array.isArray(expose)) {
-        throw new import_js_repository10.InvalidArgumentError(
+        throw new import_js_repository11.InvalidArgumentError(
           'Option "expose" of the resource must be an Array, but %v was given.',
           expose
         );
       }
       expose.forEach((name, index) => {
         if (!name || typeof name !== "string") {
-          throw new import_js_repository10.InvalidArgumentError(
+          throw new import_js_repository11.InvalidArgumentError(
             'Element %d of the option "expose" must be a non-empty String, but %v was given.',
             index,
             name
           );
         }
         if (!allowedOperationNames.has(name)) {
-          throw new import_js_repository10.InvalidArgumentError(
+          throw new import_js_repository11.InvalidArgumentError(
             "Resource exposes an unknown operation %v.",
             name
           );
@@ -2188,16 +2290,28 @@ var Application = class {
       resourceDef.model = modelName;
     }
     if (expose !== void 0) {
-      resourceDef.expose = (0, import_js_repository10.cloneDeep)(expose);
+      resourceDef.expose = (0, import_js_repository11.cloneDeep)(expose);
     }
     if (opsDef !== void 0) {
-      resourceDef.operations = (0, import_js_repository10.cloneDeep)(opsDef);
+      resourceDef.operations = (0, import_js_repository11.cloneDeep)(opsDef);
     }
     if (modelName !== void 0) {
       this._resourceRegistry.addModelResource(resourceDef);
     } else {
       this._resourceRegistry.addCustomResource(resourceDef);
     }
+    return this;
+  }
+  /**
+   * Define custom route (internal).
+   *
+   * @param {object} routeDefinition
+   * @returns {this}
+   * @private
+   */
+  _defineRoute(routeDefinition) {
+    validateRouteDeclaration(routeDefinition, this._container);
+    this._routeDefinitions.push((0, import_js_repository11.cloneDeep)(routeDefinition));
     return this;
   }
   /**
@@ -2226,13 +2340,8 @@ var Application = class {
   async _buildAsync() {
     try {
       const autoloadApp = this._createAutoloadAppFacade();
-      await loadAutoload(
-        this._autoload,
-        autoloadApp,
-        this._databaseSchema,
-        this._router
-      );
-      await this._container.get(import_js_repository10.AdapterLoader).preloadCtorsByRegisteredDatasources();
+      await loadAutoload(this._autoload, autoloadApp);
+      await this._container.get(import_js_repository11.AdapterLoader).preloadCtorsByRegisteredDatasources();
       const plan = this._createBuildPlan();
       this._applyBuildPlan(plan);
       this._built = true;
@@ -2255,9 +2364,8 @@ var Application = class {
       defineDatasource: /* @__PURE__ */ __name((datasourceDef) => this._defineDatasource(datasourceDef), "defineDatasource"),
       defineModel: /* @__PURE__ */ __name((modelDefinition) => this._defineModel(modelDefinition), "defineModel"),
       defineResource: /* @__PURE__ */ __name((resourceDefinition) => this._defineResource(resourceDefinition), "defineResource"),
-      getRepository: /* @__PURE__ */ __name((modelName) => this.getRepository(modelName), "getRepository"),
-      getRouter: /* @__PURE__ */ __name(() => this.getRouter(), "getRouter"),
-      setRepositoryCtor: /* @__PURE__ */ __name((ctor) => this.setRepositoryCtor(ctor), "setRepositoryCtor")
+      defineRoute: /* @__PURE__ */ __name((routeDefinition) => this._defineRoute(routeDefinition), "defineRoute"),
+      getRepository: /* @__PURE__ */ __name((modelName) => this.getRepository(modelName), "getRepository")
     };
   }
   /**
@@ -2292,7 +2400,7 @@ var Application = class {
   _createBuildPlan() {
     const modelInfos = this._createModelInfos();
     this._validateComponentNames(modelInfos);
-    const definitionRegistry = this._container.get(import_js_repository10.DefinitionRegistry);
+    const definitionRegistry = this._container.get(import_js_repository11.DefinitionRegistry);
     this._validateModelResources(definitionRegistry);
     this._validateOperationReferences(definitionRegistry);
     const openApiData = this._createOpenApiComponents(modelInfos);
@@ -2300,15 +2408,15 @@ var Application = class {
     modelInfos.forEach((modelInfo) => {
       schemas.push({
         id: modelInfo.name,
-        schema: (0, import_js_repository10.cloneDeep)(modelInfo.outputSchema)
+        schema: (0, import_js_repository11.cloneDeep)(modelInfo.outputSchema)
       });
       schemas.push({
         id: `${modelInfo.name}Input`,
-        schema: (0, import_js_repository10.cloneDeep)(modelInfo.inputSchema)
+        schema: (0, import_js_repository11.cloneDeep)(modelInfo.inputSchema)
       });
       schemas.push({
         id: `${modelInfo.name}PartialInput`,
-        schema: (0, import_js_repository10.cloneDeep)(modelInfo.partialSchema)
+        schema: (0, import_js_repository11.cloneDeep)(modelInfo.partialSchema)
       });
     });
     const routes = this._createRoutesPlan(modelInfos, openApiData);
@@ -2325,8 +2433,8 @@ var Application = class {
    * @private
    */
   _createModelInfos() {
-    const definitionRegistry = this._container.get(import_js_repository10.DefinitionRegistry);
-    const modelUtils = this._container.get(import_js_repository10.ModelDefinitionUtils);
+    const definitionRegistry = this._container.get(import_js_repository11.DefinitionRegistry);
+    const modelUtils = this._container.get(import_js_repository11.ModelDefinitionUtils);
     const generator = this._container.get(ResourceSchemaGenerator);
     const modelInfos = [];
     for (const modelName of definitionRegistry.getModelNames()) {
@@ -2335,7 +2443,7 @@ var Application = class {
       const meta = this._modelMetaRegistry.get(modelName);
       for (const propertyName of [...meta.hidden, ...meta.readOnly]) {
         if (!Object.prototype.hasOwnProperty.call(propsDef, propertyName)) {
-          throw new import_js_repository10.InvalidArgumentError(
+          throw new import_js_repository11.InvalidArgumentError(
             "Model %v does not have a property %v.",
             modelName,
             propertyName
@@ -2347,7 +2455,7 @@ var Application = class {
           continue;
         }
         if (propDef.model && !definitionRegistry.hasModel(propDef.model)) {
-          throw new import_js_repository10.InvalidArgumentError(
+          throw new import_js_repository11.InvalidArgumentError(
             "Property %v of the model %v references an unknown model %v.",
             propertyName,
             modelName,
@@ -2355,7 +2463,7 @@ var Application = class {
           );
         }
         if (propDef.itemModel && !definitionRegistry.hasModel(propDef.itemModel)) {
-          throw new import_js_repository10.InvalidArgumentError(
+          throw new import_js_repository11.InvalidArgumentError(
             "Property %v of the model %v references an unknown model %v.",
             propertyName,
             modelName,
@@ -2366,7 +2474,7 @@ var Application = class {
       const relDefs = modelUtils.getRelationsDefinitionInBaseModelHierarchy(modelName);
       for (const [relName, relDef] of Object.entries(relDefs)) {
         if (relDef && relDef.model && !definitionRegistry.hasModel(relDef.model)) {
-          throw new import_js_repository10.InvalidArgumentError(
+          throw new import_js_repository11.InvalidArgumentError(
             "Relation %v of the model %v references an unknown model %v.",
             relName,
             modelName,
@@ -2432,7 +2540,7 @@ var Application = class {
       MODEL_COMPONENT_SUFFIXES.forEach((suffix) => {
         const name = `${modelInfo.name}${suffix}`;
         if (usedNames.has(name)) {
-          throw new import_js_repository10.InvalidArgumentError(
+          throw new import_js_repository11.InvalidArgumentError(
             'Component name %v conflicts between the models %v and %v. A model name with the "Partial" suffix conflicts with a partial projection.',
             name,
             usedNames.get(name),
@@ -2440,7 +2548,7 @@ var Application = class {
           );
         }
         if (this._openApi.enabled && !/^[a-zA-Z0-9.\-_]+$/.test(name)) {
-          throw new import_js_repository10.InvalidArgumentError(
+          throw new import_js_repository11.InvalidArgumentError(
             "Component name %v contains invalid characters.",
             name
           );
@@ -2458,14 +2566,14 @@ var Application = class {
   _validateModelResources(definitionRegistry) {
     for (const resource of this._resourceRegistry.getModelResources()) {
       if (!definitionRegistry.hasModel(resource.model)) {
-        throw new import_js_repository10.InvalidArgumentError(
+        throw new import_js_repository11.InvalidArgumentError(
           "Resource references an unknown model %v.",
           resource.model
         );
       }
       const modelDef = definitionRegistry.getModel(resource.model);
       if (!modelDef.datasource) {
-        throw new import_js_repository10.InvalidArgumentError(
+        throw new import_js_repository11.InvalidArgumentError(
           "Model %v must have a datasource to be exposed as a resource.",
           resource.model
         );
@@ -2489,10 +2597,17 @@ var Application = class {
         const operationLabel = resource.model ? `${resource.model}.${operationName}` : `${resource.path}.${operationName}`;
         validateOperationModelReferences(
           operationDef,
-          operationLabel,
+          `operation ${operationLabel}`,
           definitionRegistry
         );
       });
+    });
+    this._routeDefinitions.forEach((routeDef) => {
+      validateOperationModelReferences(
+        routeDef,
+        this._getRouteLabel(routeDef),
+        definitionRegistry
+      );
     });
   }
   /**
@@ -2554,27 +2669,21 @@ var Application = class {
     const routeKeys = /* @__PURE__ */ new Map();
     if (this._openApi.enabled) {
       const docPath = normalizePath(this._openApi.path);
-      routeKeys.set(`GET ${docPath}`, {
-        operationName: "openApi document",
-        resourceLabel: this._openApi.path
-      });
+      routeKeys.set(`GET ${docPath}`, "the OpenAPI document");
     }
-    const registerRoute = /* @__PURE__ */ __name((routeDef, operationName, resourceLabel) => {
+    const registerRoute = /* @__PURE__ */ __name((routeDef, ownerLabel) => {
       const method = routeDef.method.toUpperCase();
       const key = `${method} ${normalizePath(routeDef.path)}`;
-      const existing = routeKeys.get(key);
-      if (existing) {
-        throw new import_js_repository10.InvalidArgumentError(
-          "Route %v %v of the operation %v in the resource %v conflicts with the operation %v in the resource %v. Change the route or select the required operation name in expose.",
+      const existingOwner = routeKeys.get(key);
+      if (existingOwner) {
+        throw new import_js_repository11.InvalidArgumentError(
+          "Route %v %v conflicts with %v. Change the route or select the required operation name in expose.",
           method,
           routeDef.path,
-          operationName,
-          resourceLabel,
-          existing.operationName,
-          existing.resourceLabel
+          existingOwner
         );
       }
-      routeKeys.set(key, { operationName, resourceLabel });
+      routeKeys.set(key, ownerLabel);
       routeDefs.push(routeDef);
     }, "registerRoute");
     for (const resource of this._resourceRegistry.getModelResources()) {
@@ -2589,6 +2698,9 @@ var Application = class {
     for (const resource of this._resourceRegistry.getCustomResources()) {
       this._planCustomResourceRoutes(resource, registerRoute, openApiData);
     }
+    this._routeDefinitions.forEach((routeDef) => {
+      this._planRoute(routeDef, registerRoute);
+    });
     return routeDefs;
   }
   /**
@@ -2713,7 +2825,7 @@ var Application = class {
     if (spec.hasId) {
       jsonSchema.params = {
         type: "object",
-        properties: { id: (0, import_js_repository10.cloneDeep)(modelInfo.pkSchema) },
+        properties: { id: (0, import_js_repository11.cloneDeep)(modelInfo.pkSchema) },
         required: ["id"]
       };
     }
@@ -2752,7 +2864,7 @@ var Application = class {
         name: "id",
         in: "path",
         required: true,
-        schema: (0, import_js_repository10.cloneDeep)(modelInfo.pkSchema)
+        schema: (0, import_js_repository11.cloneDeep)(modelInfo.pkSchema)
       });
     }
     if (spec.queryFilter) {
@@ -2856,7 +2968,10 @@ var Application = class {
     if (stripHidden) {
       routeDef.postHandler = stripHidden;
     }
-    registerRoute(routeDef, operationName, this._getResourceLabel(resource));
+    registerRoute(
+      routeDef,
+      `the operation ${operationName} of the resource ${this._getResourceLabel(resource)}`
+    );
   }
   /**
    * Create OpenAPI meta for a custom operation.
@@ -2950,18 +3065,18 @@ var Application = class {
     const routePath = normalizePath(
       applyBasePath(this._basePath, relativePath)
     );
-    const definitionRegistry = this._container.get(import_js_repository10.DefinitionRegistry);
+    const definitionRegistry = this._container.get(import_js_repository11.DefinitionRegistry);
     const operationLabel = resource.model ? `${resource.model}.${operationName}` : `${resource.path}.${operationName}`;
     const generator = this._container.get(ResourceSchemaGenerator);
     const resolveReference = /* @__PURE__ */ __name((reference, context) => resolveOperationModelReference(
       reference,
       context,
       definitionRegistry,
-      operationLabel
+      `operation ${operationLabel}`
     ), "resolveReference");
     const pathParamNames = extractPathParamNames(
       operationDef.path,
-      operationName
+      `operation ${operationName}`
     );
     const schemas = compileOperationSchemas(
       operationDef,
@@ -3023,12 +3138,78 @@ var Application = class {
     if (postHandlers.length > 0) {
       routeDef.postHandler = postHandlers;
     }
-    registerRoute(routeDef, operationName, this._getResourceLabel(resource));
+    registerRoute(
+      routeDef,
+      `the operation ${operationName} of the resource ${this._getResourceLabel(resource)}`
+    );
+  }
+  /**
+   * Get custom route label for error messages.
+   *
+   * @param {object} routeDef
+   * @returns {string}
+   * @private
+   */
+  _getRouteLabel(routeDef) {
+    return `route ${routeDef.method.toUpperCase()} ${routeDef.path}`;
+  }
+  /**
+   * Plan a custom route declared by defineRoute.
+   *
+   * @param {object} routeDef
+   * @param {Function} registerRoute
+   * @private
+   */
+  _planRoute(routeDef, registerRoute) {
+    const method = routeDef.method.toUpperCase();
+    const routePath = normalizePath(routeDef.path);
+    const routeLabel = this._getRouteLabel(routeDef);
+    const definitionRegistry = this._container.get(import_js_repository11.DefinitionRegistry);
+    const generator = this._container.get(ResourceSchemaGenerator);
+    const resolveReference = /* @__PURE__ */ __name((reference, context) => resolveOperationModelReference(
+      reference,
+      context,
+      definitionRegistry,
+      routeLabel
+    ), "resolveReference");
+    const pathParamNames = extractPathParamNames(routeDef.path, routeLabel);
+    const schemas = compileOperationSchemas(
+      routeDef,
+      pathParamNames,
+      generator,
+      resolveReference
+    );
+    const plannedRouteDef = {
+      method,
+      path: routePath,
+      handler: routeDef.handler
+    };
+    const jsonSchema = {};
+    if (schemas.paramsSchema) {
+      jsonSchema.params = schemas.paramsSchema;
+    }
+    if (schemas.querySchema) {
+      jsonSchema.query = schemas.querySchema;
+    }
+    if (schemas.bodySchema) {
+      jsonSchema.body = schemas.bodySchema;
+    }
+    if (Object.keys(jsonSchema).length > 0) {
+      plannedRouteDef.meta = { jsonSchema };
+    }
+    const removeReadOnly = createRemoveReadOnlyHook(
+      schemas.bodyTree,
+      schemas.queryTree
+    );
+    if (removeReadOnly) {
+      plannedRouteDef.preHandler = [removeReadOnly];
+    }
+    registerRoute(plannedRouteDef, "the route declared by defineRoute");
   }
 };
 
 // src/index.js
-var import_js_repository11 = require("@e22m4u/js-repository");
+var import_js_repository12 = require("@e22m4u/js-repository");
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   Application,

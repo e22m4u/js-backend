@@ -1,13 +1,13 @@
 import {InvalidArgumentError} from '@e22m4u/js-repository';
 
 /**
- * Извлечь имена параметров из пути операции.
+ * Извлечь имена параметров из пути операции или маршрута.
  *
  * @param {string} path
- * @param {string} operationName
+ * @param {string} declarationLabel
  * @returns {string[]}
  */
-export function extractPathParamNames(path, operationName) {
+export function extractPathParamNames(path, declarationLabel) {
   const names = [];
   for (const segment of path.split('/')) {
     if (!segment.startsWith(':')) {
@@ -16,8 +16,8 @@ export function extractPathParamNames(path, operationName) {
     const name = segment.slice(1);
     if (!name || !/^[A-Za-z0-9_]+$/.test(name)) {
       throw new InvalidArgumentError(
-        'Operation %v has an invalid path parameter %v.',
-        operationName,
+        '%v has an invalid path parameter %v.',
+        declarationLabel,
         segment,
       );
     }

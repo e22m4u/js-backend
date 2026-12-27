@@ -1,5 +1,6 @@
-export default (app, router) => {
-  router.defineRoute({
+
+export default app => {
+  app.defineRoute({
     method: 'GET',
     path: '/',
     handler: () => 'Hello World!',

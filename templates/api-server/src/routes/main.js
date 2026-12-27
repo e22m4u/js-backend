@@ -1,7 +1,7 @@
 import packageJson from '../../package.json' with {type: 'json'};
 
-export default (app, router) => {
-  router.defineRoute({
+export default app => {
+  app.defineRoute({
     method: 'GET',
     path: '/',
     handler: () => {

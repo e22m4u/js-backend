@@ -1,6 +1,6 @@
 
-export default (app, dbs) => {
-  dbs.defineDatasource({
+export default app => {
+  app.defineDatasource({
     name: 'db',
     adapter: 'memory',
   });

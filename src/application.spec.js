@@ -15,7 +15,6 @@ import {
 import {
   Adapter,
   DataType,
-  Repository,
   AdapterLoader,
   DefinitionRegistry,
   InvalidArgumentError,
@@ -151,25 +150,26 @@ describe('Application', function () {
 
     it('should register TrieRouterJsonSchema', function () {
       const app = new Application();
-      expect(app.getRouter().container.has(TrieRouterJsonSchema)).to.be.true;
+      expect(app._router.container.has(TrieRouterJsonSchema)).to.be.true;
     });
 
     it('should register OpenAPI services only when openApi is enabled', function () {
       const defaultApp = new Application();
-      expect(defaultApp.getRouter().container.has(TrieRouterOpenApi)).to.be
-        .false;
-      expect(defaultApp.getRouter().container.has(OADocumentBuilder)).to.be
-        .false;
+      expect(defaultApp._router.container.has(TrieRouterOpenApi)).to.be.false;
+      expect(defaultApp._router.container.has(OADocumentBuilder)).to.be.false;
 
       const disabledApp = new Application({openApi: false});
-      expect(disabledApp.getRouter().container.has(TrieRouterOpenApi)).to.be
-        .false;
+      expect(disabledApp._router.container.has(TrieRouterOpenApi)).to.be.false;
 
       const enabledApp = new Application({openApi: true});
-      expect(enabledApp.getRouter().container.has(TrieRouterOpenApi)).to.be
-        .true;
-      expect(enabledApp.getRouter().container.has(OADocumentBuilder)).to.be
-        .true;
+      expect(enabledApp._router.container.has(TrieRouterOpenApi)).to.be.true;
+      expect(enabledApp._router.container.has(OADocumentBuilder)).to.be.true;
+    });
+
+    it('should not expose getRouter and setRepositoryCtor', function () {
+      const app = new Application();
+      expect(app.getRouter).to.be.undefined;
+      expect(app.setRepositoryCtor).to.be.undefined;
     });
   });
 
@@ -278,7 +278,7 @@ describe('Application', function () {
         hidden: ['password'],
         readOnly: ['name'],
       });
-      const registry = app.getRouter().container.get(DefinitionRegistry);
+      const registry = app._router.container.get(DefinitionRegistry);
       const modelDef = registry.getModel('user');
       expect(modelDef).to.not.have.property('hidden');
       expect(modelDef).to.not.have.property('readOnly');
@@ -291,7 +291,7 @@ describe('Application', function () {
         properties: {name: DataType.STRING},
       });
       await app.build();
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       const document = builder.getDocumentObjectRef();
       expect(document.components.schemas).to.have.property('city');
       expect(document.components.schemas).to.have.property('cityInput');
@@ -308,7 +308,7 @@ describe('Application', function () {
       });
       app.defineDatasource({name: 'db', adapter: 'memory'});
       await expect(app.build()).to.be.rejectedWith(InvalidArgumentError);
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       const document = builder.getDocumentObjectRef();
       expect(document.components).to.equal(undefined);
     });
@@ -330,7 +330,7 @@ describe('Application', function () {
         hidden: ['name'],
       });
       await app.build();
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       const userSchema = builder.getDocumentObjectRef().components.schemas.user;
       expect(userSchema.properties).to.not.have.property('name');
     });
@@ -344,7 +344,7 @@ describe('Application', function () {
       app.defineModel({name: 'city', datasource: 'db'});
       app.defineResource({model: 'user'});
       app.defineResource({model: 'city'});
-      const registry = app.getRouter().container.get(ResourceRegistry);
+      const registry = app._router.container.get(ResourceRegistry);
       expect(registry.getModelResource('user').path).to.equal('/users');
       expect(registry.getModelResource('city').path).to.equal('/cities');
     });
@@ -511,7 +511,7 @@ describe('Application', function () {
       resourceDef.path = '/changed';
       resourceDef.expose.push('create');
       operationDef.handler = () => ({changed: true});
-      const registry = app.getRouter().container.get(ResourceRegistry);
+      const registry = app._router.container.get(ResourceRegistry);
       const resource = registry.getModelResource('user');
       expect(resource.path).to.equal('/users');
       expect(resource.expose).to.eql(['find']);
@@ -586,7 +586,7 @@ describe('Application', function () {
         InvalidArgumentError,
         /expose/,
       );
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       expect(builder.getDocumentObjectRef().components).to.equal(undefined);
     });
 
@@ -711,7 +711,7 @@ describe('Application', function () {
     it('should publish all built-in operations when expose is omitted', async function () {
       const app = createBasicUserApp({openApi: true});
       await app.build();
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       const paths = builder.getDocumentObjectRef().paths;
       expect(paths['/users']).to.have.all.keys('get', 'post');
       expect(paths['/users/count']).to.have.all.keys('get');
@@ -1091,7 +1091,7 @@ describe('Application', function () {
         readOnly: ['createdAt'],
       });
       await app.build();
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       const schemas = builder.getDocumentObjectRef().components.schemas;
       expect(schemas.user.properties).to.have.all.keys(
         'id',
@@ -1124,7 +1124,7 @@ describe('Application', function () {
         },
       });
       await app.build();
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       const document = builder.getDocumentObjectRef();
       const schemas = document.components.schemas;
       expect(schemas.city.properties).to.have.all.keys('code', 'name');
@@ -1149,7 +1149,7 @@ describe('Application', function () {
       app.defineModel(modelDef);
       hidden.push('name');
       await app.build();
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       const schema = builder.getDocumentObjectRef().components.schemas.user;
       expect(schema.properties).to.have.property('name');
       expect(schema.properties).to.not.have.property('password');
@@ -1158,7 +1158,7 @@ describe('Application', function () {
     it('should expose filter as a JSON media type query parameter', async function () {
       const app = createBasicUserApp({openApi: true});
       await app.build();
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       const document = builder.getDocumentObjectRef();
       const findOp = document.paths['/users'].get;
       const filterParam = findOp.parameters.find(p => p.name === 'filter');
@@ -1202,7 +1202,7 @@ describe('Application', function () {
     it('should document count with where and object response', async function () {
       const app = createBasicUserApp({openApi: true});
       await app.build();
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       const document = builder.getDocumentObjectRef();
       const countOp = document.paths['/users/count'].get;
       expect(countOp.parameters).to.have.length(1);
@@ -1236,7 +1236,7 @@ describe('Application', function () {
       });
       app.defineResource({model: 'city'});
       await app.build();
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       const document = builder.getDocumentObjectRef();
       expect(
         document.paths['/cities'].post.requestBody.content['application/json']
@@ -1275,7 +1275,7 @@ describe('Application', function () {
         },
       });
       await app.build();
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       const schemas = builder.getDocumentObjectRef().components.schemas;
       expect(schemas.user.properties.city).to.have.property(
         '$ref',
@@ -1294,8 +1294,8 @@ describe('Application', function () {
     it('should not create the document route when openApi is disabled', async function () {
       const app = createBasicUserApp();
       await app.build();
-      expect(app.getRouter().container.has(TrieRouterOpenApi)).to.be.false;
-      expect(app.getRouter().container.has(OADocumentBuilder)).to.be.false;
+      expect(app._router.container.has(TrieRouterOpenApi)).to.be.false;
+      expect(app._router.container.has(OADocumentBuilder)).to.be.false;
       await withServer(app, async base => {
         const response = await fetch(`${base}/openapi.json`);
         expect(response.status).to.equal(404);
@@ -1474,13 +1474,6 @@ describe('Application', function () {
         expect(await response.json()).to.eql({ok: true});
       });
     });
-
-    it('should support setRepositoryCtor', function () {
-      class CustomRepository extends Repository {}
-      const app = createBasicUserApp();
-      expect(app.setRepositoryCtor(CustomRepository)).to.equal(app);
-      expect(app.getRepository('user')).to.be.instanceOf(CustomRepository);
-    });
   });
 
   describe('autoload', function () {
@@ -1496,17 +1489,22 @@ describe('Application', function () {
         await fs.writeFile(
           path.join(root, 'datasources', 'db.js'),
           "import assert from 'node:assert/strict';\n" +
-            'export default (app, dbs) => {\n' +
+            'export default (...args) => {\n' +
+            '  assert.equal(args.length, 1);\n' +
+            '  const app = args[0];\n' +
             "  assert.equal(typeof app.defineModel, 'function');\n" +
-            "  assert.equal(typeof dbs.defineDatasource, 'function');\n" +
-            "  dbs.defineDatasource({name: 'db', adapter: 'memory'});\n" +
+            "  assert.equal(typeof app.defineDatasource, 'function');\n" +
+            "  assert.equal(typeof app.defineRoute, 'function');\n" +
+            "  app.defineDatasource({name: 'db', adapter: 'memory'});\n" +
             '};\n',
         );
         await fs.writeFile(
           path.join(root, 'models', 'user.js'),
           "import assert from 'node:assert/strict';\n" +
-            'export default (app, dbs) => {\n' +
-            "  assert.equal(typeof dbs.defineModel, 'function');\n" +
+            'export default (...args) => {\n' +
+            '  assert.equal(args.length, 1);\n' +
+            '  const app = args[0];\n' +
+            "  assert.equal(typeof app.defineModel, 'function');\n" +
             '  app.defineModel({\n' +
             "    name: 'user',\n" +
             "    datasource: 'db',\n" +
@@ -1517,18 +1515,23 @@ describe('Application', function () {
         await fs.writeFile(
           path.join(root, 'resources', 'user.js'),
           "import assert from 'node:assert/strict';\n" +
-            'export default (app, dbs) => {\n' +
-            "  assert.equal(typeof dbs.defineDatasource, 'function');\n" +
+            'export default (...args) => {\n' +
+            '  assert.equal(args.length, 1);\n' +
+            '  const app = args[0];\n' +
+            "  assert.equal(typeof app.defineResource, 'function');\n" +
             "  app.defineResource({model: 'user', expose: ['find', 'create']});\n" +
             '};\n',
         );
         await fs.writeFile(
           path.join(root, 'routes', 'main.js'),
           "import assert from 'node:assert/strict';\n" +
-            'export default (app, router) => {\n' +
-            "  assert.equal(typeof app.getRouter, 'function');\n" +
-            '  assert.equal(router, app.getRouter());\n' +
-            '  router.defineRoute({\n' +
+            'export default (...args) => {\n' +
+            '  assert.equal(args.length, 1);\n' +
+            '  const app = args[0];\n' +
+            '  assert.equal(app.getRouter, undefined);\n' +
+            '  assert.equal(app.setRepositoryCtor, undefined);\n' +
+            "  assert.equal(typeof app.defineRoute, 'function');\n" +
+            '  app.defineRoute({\n' +
             "    method: 'GET',\n" +
             "    path: '/',\n" +
             "    handler: () => 'Hello!',\n" +
@@ -1571,7 +1574,7 @@ describe('Application', function () {
         );
         const app = new Application({autoload: root, openApi: true});
         await app.build();
-        const builder = app.getRouter().container.get(OADocumentBuilder);
+        const builder = app._router.container.get(OADocumentBuilder);
         const document = builder.getDocumentObjectRef();
         expect(document.components.schemas).to.have.property('city');
         expect(document.paths).to.eql({});
@@ -1601,7 +1604,7 @@ describe('Application', function () {
         );
         await fs.writeFile(
           path.join(routesDir, 'main.js'),
-          "export default (app, router) => { router.defineRoute({method: 'GET', path: '/', handler: () => 'OK'}); };\n",
+          "export default app => { app.defineRoute({method: 'GET', path: '/', handler: () => 'OK'}); };\n",
         );
         const app = new Application({
           autoload: {
@@ -1611,7 +1614,7 @@ describe('Application', function () {
           },
         });
         await app.build();
-        expect(app.getRouter().container.has(OADocumentBuilder)).to.be.false;
+        expect(app._router.container.has(OADocumentBuilder)).to.be.false;
         await withServer(app, async base => {
           const response = await fetch(`${base}/`);
           expect(response.status).to.equal(200);
@@ -1669,6 +1672,344 @@ describe('Application', function () {
       } finally {
         await fs.rm(root, {recursive: true, force: true});
       }
+    });
+  });
+
+  describe('defineRoute', function () {
+    it('should define a custom route and return the application', async function () {
+      const app = new Application();
+      const result = app.defineRoute({
+        method: 'GET',
+        path: '/ping',
+        handler: () => 'pong',
+      });
+      expect(result).to.equal(app);
+      await app.build();
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/ping`);
+        expect(response.status).to.equal(200);
+        expect(await response.text()).to.equal('pong');
+      });
+    });
+
+    it('should validate params, query and body', async function () {
+      const app = new Application();
+      app.defineRoute({
+        method: 'POST',
+        path: '/items/:id',
+        params: {id: {type: DataType.NUMBER}},
+        query: {dryRun: DataType.BOOLEAN},
+        body: {
+          name: {type: DataType.STRING, required: true},
+          count: DataType.NUMBER,
+        },
+        handler: ctx => ({
+          id: ctx.params.id,
+          query: ctx.query,
+          body: ctx.body,
+        }),
+      });
+      await app.build();
+      await withServer(app, async base => {
+        const send = (url, body) =>
+          fetch(`${base}${url}`, {
+            method: 'POST',
+            headers: {'content-type': 'application/json'},
+            body: JSON.stringify(body),
+          });
+        let response = await send('/items/42?dryRun=true', {
+          name: 'Pen',
+          count: 2,
+        });
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.eql({
+          id: 42,
+          query: {dryRun: true},
+          body: {name: 'Pen', count: 2},
+        });
+        response = await send('/items/abc?dryRun=true', {name: 'Pen'});
+        expect(response.status).to.equal(400);
+        response = await send('/items/42?dryRun=maybe', {name: 'Pen'});
+        expect(response.status).to.equal(400);
+        response = await send('/items/42', {count: 2});
+        expect(response.status).to.equal(400);
+      });
+    });
+
+    it('should resolve model references and remove readOnly fields', async function () {
+      const app = new Application();
+      app.defineDatasource({name: 'db', adapter: 'memory'});
+      app.defineModel({
+        name: 'city',
+        datasource: 'db',
+        properties: {
+          name: DataType.STRING,
+          secret: DataType.STRING,
+          createdAt: DataType.STRING,
+        },
+        hidden: ['secret'],
+        readOnly: ['createdAt'],
+      });
+      app.defineModel({
+        name: 'user',
+        datasource: 'db',
+        properties: {
+          name: {type: DataType.STRING, required: true},
+          createdAt: {type: DataType.STRING, default: () => 'now'},
+          city: {type: DataType.OBJECT, model: 'city'},
+        },
+        readOnly: ['createdAt'],
+      });
+      app.defineRoute({
+        method: 'POST',
+        path: '/users/check',
+        query: {city: {type: DataType.OBJECT, model: 'city'}},
+        body: 'userPartial',
+        handler: ctx => ({body: ctx.body, query: ctx.query}),
+      });
+      app.defineRoute({
+        method: 'POST',
+        path: '/users/full',
+        body: 'user',
+        handler: ctx => ({body: ctx.body}),
+      });
+      await app.build();
+      await withServer(app, async base => {
+        const query = new URLSearchParams({
+          city: JSON.stringify({
+            name: 'Paris',
+            secret: 'query-secret',
+            createdAt: 'now',
+          }),
+        });
+        const response = await fetch(
+          `${base}/users/check?${query.toString()}`,
+          {
+            method: 'POST',
+            headers: {'content-type': 'application/json'},
+            body: JSON.stringify({
+              name: 'Alice',
+              createdAt: 'now',
+              city: {
+                name: 'Paris',
+                secret: 'body-secret',
+                createdAt: 'now',
+              },
+            }),
+          },
+        );
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.eql({
+          body: {
+            name: 'Alice',
+            city: {name: 'Paris', secret: 'body-secret'},
+          },
+          query: {city: {name: 'Paris', secret: 'query-secret'}},
+        });
+
+        const fullResponse = await fetch(`${base}/users/full`, {
+          method: 'POST',
+          headers: {'content-type': 'application/json'},
+          body: JSON.stringify({name: 'Bob', createdAt: 'now'}),
+        });
+        expect(fullResponse.status).to.equal(200);
+        expect(await fullResponse.json()).to.eql({body: {name: 'Bob'}});
+      });
+    });
+
+    it('should reject unknown model references at build time', async function () {
+      const app = new Application();
+      app.defineRoute({
+        method: 'POST',
+        path: '/users',
+        body: 'unknown',
+        handler: () => ({}),
+      });
+      await expect(app.build()).to.be.rejectedWith(InvalidArgumentError);
+    });
+
+    it('should validate the route definition', function () {
+      const app = new Application();
+      const valid = {
+        method: 'GET',
+        path: '/items/:id',
+        params: {id: DataType.NUMBER},
+        handler: () => 'ok',
+      };
+      expect(() => app.defineRoute(null)).to.throw(InvalidArgumentError);
+      expect(() => app.defineRoute([])).to.throw(InvalidArgumentError);
+      expect(() => app.defineRoute('route')).to.throw(InvalidArgumentError);
+      expect(() => app.defineRoute({...valid, method: 10})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => app.defineRoute({...valid, method: 'FETCH'})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => app.defineRoute({...valid, path: undefined})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => app.defineRoute({...valid, path: 'items'})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => app.defineRoute({...valid, handler: 'handler'})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => app.defineRoute({...valid, params: 10})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => app.defineRoute({...valid, query: []})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() =>
+        app.defineRoute({
+          ...valid,
+          params: {id: {type: DataType.OBJECT, model: 'city'}},
+        }),
+      ).to.throw(InvalidArgumentError);
+      expect(() =>
+        app.defineRoute({
+          ...valid,
+          body: {id: {type: DataType.NUMBER, primaryKey: true}},
+        }),
+      ).to.throw(InvalidArgumentError);
+      expect(() => app.defineRoute({...valid, body: []})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => app.defineRoute({...valid, body: ''})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() =>
+        app.defineRoute({...valid, path: '/items/:id', params: {}}),
+      ).to.throw(InvalidArgumentError);
+    });
+
+    it('should reject unsupported route options', function () {
+      const app = new Application();
+      const baseRoute = {
+        method: 'GET',
+        path: '/ping',
+        handler: () => 'pong',
+      };
+      const unsupported = [
+        'returns',
+        'status',
+        'description',
+        'preHandler',
+        'postHandler',
+        'openApi',
+      ];
+      unsupported.forEach(optionName => {
+        expect(() =>
+          app.defineRoute({...baseRoute, [optionName]: 'value'}),
+        ).to.throw(InvalidArgumentError, /not supported/);
+      });
+    });
+
+    it('should reject defineRoute after build has been started', async function () {
+      const app = new Application();
+      await app.build();
+      expect(() =>
+        app.defineRoute({
+          method: 'GET',
+          path: '/ping',
+          handler: () => 'pong',
+        }),
+      ).to.throw(InvalidArgumentError);
+    });
+
+    it('should reject conflicts with resource routes and other routes', async function () {
+      const appWithResource = createBasicUserApp();
+      appWithResource.defineRoute({
+        method: 'GET',
+        path: '/users',
+        handler: () => 'custom',
+      });
+      await expect(appWithResource.build()).to.be.rejectedWith(
+        InvalidArgumentError,
+        /conflicts/,
+      );
+
+      const appWithRoutes = new Application();
+      appWithRoutes.defineRoute({
+        method: 'GET',
+        path: '/ping',
+        handler: () => 'first',
+      });
+      appWithRoutes.defineRoute({
+        method: 'GET',
+        path: '/ping',
+        handler: () => 'second',
+      });
+      await expect(appWithRoutes.build()).to.be.rejectedWith(
+        InvalidArgumentError,
+        /conflicts/,
+      );
+
+      const appWithOpenApi = new Application({openApi: true});
+      appWithOpenApi.defineRoute({
+        method: 'GET',
+        path: '/openapi.json',
+        handler: () => ({}),
+      });
+      await expect(appWithOpenApi.build()).to.be.rejectedWith(
+        InvalidArgumentError,
+        /conflicts/,
+      );
+    });
+
+    it('should not apply basePath to custom routes', async function () {
+      const app = createBasicUserApp({basePath: '/api'});
+      app.defineRoute({
+        method: 'GET',
+        path: '/ping',
+        handler: () => 'pong',
+      });
+      await app.build();
+      await withServer(app, async base => {
+        const direct = await fetch(`${base}/ping`);
+        expect(direct.status).to.equal(200);
+        expect(await direct.text()).to.equal('pong');
+
+        const prefixed = await fetch(`${base}/api/ping`);
+        expect(prefixed.status).to.equal(404);
+
+        const resource = await fetch(`${base}/api/users`);
+        expect(resource.status).to.equal(200);
+      });
+    });
+
+    it('should not include custom routes in the OpenAPI document', async function () {
+      const app = createBasicUserApp({openApi: true});
+      app.defineRoute({
+        method: 'GET',
+        path: '/ping',
+        handler: () => 'pong',
+      });
+      await app.build();
+      const builder = app._router.container.get(OADocumentBuilder);
+      const document = builder.getDocumentObjectRef();
+      expect(document.paths).to.not.have.property('/ping');
+      expect(document.paths).to.have.property('/users');
+    });
+
+    it('should clone the route definition at define time', async function () {
+      const app = new Application();
+      const routeDefinition = {
+        method: 'GET',
+        path: '/ping/:id',
+        params: {id: DataType.NUMBER},
+        handler: ctx => ctx.params,
+      };
+      app.defineRoute(routeDefinition);
+      routeDefinition.method = 'POST';
+      routeDefinition.path = '/other';
+      routeDefinition.params.id = DataType.STRING;
+      await app.build();
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/ping/5`);
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.eql({id: 5});
+      });
     });
   });
 
@@ -1808,7 +2149,7 @@ describe('Application', function () {
     it('should compile operation schemas into OpenAPI metadata', async function () {
       const app = createOperationApp({openApi: true});
       await app.build();
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       const document = builder.getDocumentObjectRef();
 
       const postOp = document.paths['/users/{id}/activate'].post;
@@ -1955,7 +2296,7 @@ describe('Application', function () {
         },
       });
       await app.build();
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       const document = builder.getDocumentObjectRef();
       const operation = document.paths['/health/ping'].post;
       expect(operation.responses).to.eql({
@@ -2018,7 +2359,7 @@ describe('Application', function () {
       app.defineResource({model: 'user', expose: ['findById']});
       await app.build();
 
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       const document = builder.getDocumentObjectRef();
       const userSchema = document.components.schemas.user;
       expect(userSchema.properties.id).to.eql({type: 'number', examples: [0]});
@@ -2046,9 +2387,8 @@ describe('Application', function () {
         }
       }
       const app = new Application({openApi: true});
-      app
-        .getRouter()
-        .container.get(AdapterLoader)
+      app._router.container
+        .get(AdapterLoader)
         .registerCtor('string-pk', StringPkAdapter);
       app.defineDatasource({name: 'db', adapter: 'string-pk'});
       app.defineModel({
@@ -2072,7 +2412,7 @@ describe('Application', function () {
       app.defineResource({model: 'user', expose: ['findById']});
       await app.build();
 
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       const document = builder.getDocumentObjectRef();
       const userSchema = document.components.schemas.user;
       expect(userSchema.properties.id).to.eql({type: 'string', examples: ['']});
@@ -2106,16 +2446,15 @@ describe('Application', function () {
         }
       }
       const app = new Application({openApi: true});
-      app
-        .getRouter()
-        .container.get(AdapterLoader)
+      app._router.container
+        .get(AdapterLoader)
         .registerCtor('any-pk', AnyPkAdapter);
       app.defineDatasource({name: 'db', adapter: 'any-pk'});
       app.defineModel({name: 'item', datasource: 'db'});
       app.defineResource({model: 'item', expose: ['findById']});
       await app.build();
 
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       const document = builder.getDocumentObjectRef();
       expect(document.components.schemas.item.properties.id).to.eql({
         examples: [''],
@@ -2152,7 +2491,7 @@ describe('Application', function () {
       app.defineResource({model: 'item', expose: ['findById']});
       await app.build();
 
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       const document = builder.getDocumentObjectRef();
       expect(document.components.schemas.item.properties.id).to.eql({
         examples: [''],
@@ -2173,7 +2512,7 @@ describe('Application', function () {
       await expect(app.build()).to.be.rejectedWith(
         'Adapter "unknown-adapter" is not found.',
       );
-      const builder = app.getRouter().container.get(OADocumentBuilder);
+      const builder = app._router.container.get(OADocumentBuilder);
       expect(builder.getDocumentObjectRef().components).to.equal(undefined);
     });
   });

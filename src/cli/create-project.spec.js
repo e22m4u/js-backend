@@ -4,6 +4,10 @@ import path from 'node:path';
 
 import {expect} from 'chai';
 
+import {OADocumentBuilder} from '@e22m4u/js-trie-router-openapi';
+
+import {Application} from '../index.js';
+
 import {
   createProject,
   normalizeProjectName,
@@ -47,16 +51,31 @@ describe('CLI createProject', function () {
           'index.js',
           'swagger/index.html',
           'src/datasources/db.js',
-          'src/models/role.js',
-          'src/models/user.js',
-          'src/resources/role.js',
-          'src/resources/user.js',
+          'src/models/task.js',
+          'src/resources/task.js',
           'src/routes/main.js',
         ];
         for (const file of expectedFiles) {
           const stat = await fs.stat(path.join(targetDir, file));
           expect(stat.isFile()).to.be.true;
         }
+        const modelPath = await fs.readFile(
+          path.join(targetDir, 'src/models/task.js'),
+          'utf8',
+        );
+        expect(modelPath).to.include("name: 'task'");
+        expect(modelPath).to.include("readOnly: ['createdAt']");
+        const resourcePath = await fs.readFile(
+          path.join(targetDir, 'src/resources/task.js'),
+          'utf8',
+        );
+        expect(resourcePath).to.include("model: 'task'");
+        expect(await fs.readdir(path.join(targetDir, 'src/models'))).to.eql([
+          'task.js',
+        ]);
+        expect(await fs.readdir(path.join(targetDir, 'src/resources'))).to.eql([
+          'task.js',
+        ]);
         const indexPath = await fs.readFile(
           path.join(targetDir, 'index.js'),
           'utf8',
@@ -64,13 +83,21 @@ describe('CLI createProject', function () {
         expect(indexPath).to.include("'swagger/index.html'");
         expect(indexPath).to.not.include('app.getRouter().defineRoute');
         expect(indexPath).to.not.include('public/swagger');
+        const datasourcePath = await fs.readFile(
+          path.join(targetDir, 'src/datasources/db.js'),
+          'utf8',
+        );
+        expect(datasourcePath).to.include('export default app =>');
+        expect(datasourcePath).to.include('app.defineDatasource');
+        expect(datasourcePath).to.not.include('dbs.');
         const routePath = await fs.readFile(
           path.join(targetDir, 'src/routes/main.js'),
           'utf8',
         );
         expect(routePath).to.include('process.uptime()');
-        expect(routePath).to.include('(app, router)');
-        expect(routePath).to.include('router.defineRoute');
+        expect(routePath).to.include('export default app =>');
+        expect(routePath).to.include('app.defineRoute');
+        expect(routePath).to.not.include('router.');
         expect(await fs.readdir(targetDir)).to.not.include('public');
         expect(await fs.readdir(path.join(targetDir, 'src'))).to.not.include(
           'utils',
@@ -113,8 +140,9 @@ describe('CLI createProject', function () {
           path.join(targetDir, 'src/routes/main.js'),
           'utf8',
         );
-        expect(routePath).to.include('(app, router)');
-        expect(routePath).to.include('router.defineRoute');
+        expect(routePath).to.include('export default app =>');
+        expect(routePath).to.include('app.defineRoute');
+        expect(routePath).to.not.include('router.');
         expect(routePath).to.include('Hello World!');
         const srcEntries = await fs.readdir(path.join(targetDir, 'src'));
         expect(srcEntries).to.not.include('models');
@@ -187,6 +215,42 @@ describe('CLI createProject', function () {
         await expect(
           createProject({targetDir: targetPath, backendVersion: '1.0.0'}),
         ).to.be.rejectedWith('is not a directory');
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+  });
+
+  describe('api-server template', function () {
+    it('should build the template application', async function () {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'js-backend-cli-'));
+      try {
+        const targetDir = path.join(root, 'my-api');
+        await createProject({targetDir, backendVersion: '1.2.3'});
+        const nodeModulesDir = path.join(root, 'node_modules/@e22m4u');
+        await fs.mkdir(nodeModulesDir, {recursive: true});
+        await fs.symlink(
+          path.resolve(import.meta.dirname, '../..'),
+          path.join(nodeModulesDir, 'js-backend'),
+          'dir',
+        );
+        const app = new Application({
+          openApi: true,
+          autoload: path.join(targetDir, 'src'),
+        });
+        await app.build();
+        const builder = app._router.container.get(OADocumentBuilder);
+        const document = builder.getDocumentObjectRef();
+        expect(Object.keys(document.paths)).to.include('/tasks');
+        expect(Object.keys(document.paths)).to.include('/tasks/{id}');
+        const taskSchema = document.components.schemas.task;
+        expect(Object.keys(taskSchema.properties)).to.include('completed');
+        expect(Object.keys(taskSchema.properties)).to.include('createdAt');
+        const taskInput = document.components.schemas.taskInput;
+        expect(Object.keys(taskInput.properties)).to.eql([
+          'title',
+          'completed',
+        ]);
       } finally {
         await fs.rm(root, {recursive: true, force: true});
       }

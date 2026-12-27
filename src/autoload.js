@@ -104,31 +104,13 @@ async function checkDirectory(dirPath, optionLabel) {
 }
 
 /**
- * Получить аргументы для вызова файла автозагрузки.
- *
- * @param {string} subdir
- * @param {object} app
- * @param {object} dbs
- * @param {object} router
- * @returns {*[]}
- */
-function getInvokeArgs(subdir, app, dbs, router) {
-  if (subdir === 'routes') {
-    return [app, router];
-  }
-  return [app, dbs];
-}
-
-/**
  * Загрузить декларации приложения из каталогов.
  *
  * @param {string|object|undefined} autoload
  * @param {object} app
- * @param {object} dbs
- * @param {object} router
  * @returns {Promise<void>}
  */
-export async function loadAutoload(autoload, app, dbs, router) {
+export async function loadAutoload(autoload, app) {
   if (autoload === undefined) {
     return;
   }
@@ -138,10 +120,7 @@ export async function loadAutoload(autoload, app, dbs, router) {
       const dirPath = path.join(autoload, subdir);
       const exists = await checkDirectory(dirPath, undefined);
       if (exists) {
-        await invokeFromDir(
-          dirPath,
-          ...getInvokeArgs(subdir, app, dbs, router),
-        );
+        await invokeFromDir(dirPath, app);
       }
     }
     return;
@@ -152,6 +131,6 @@ export async function loadAutoload(autoload, app, dbs, router) {
       continue;
     }
     await checkDirectory(dirPath, `autoload.${subdir}`);
-    await invokeFromDir(dirPath, ...getInvokeArgs(subdir, app, dbs, router));
+    await invokeFromDir(dirPath, app);
   }
 }
