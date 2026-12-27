@@ -2,8 +2,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 
-import {createProject} from './create-project.js';
+import {createProject, DEFAULT_TEMPLATE} from './create-project.js';
 import {HELP_TEXT, parseCliArgs} from './parse-args.js';
+import {promptTemplate} from './prompt-template.js';
 
 /**
  * Путь к package.json основного пакета.
@@ -85,15 +86,19 @@ export async function installDependencies(targetDir) {
  * @param {string[]} argv
  * @param {object} [options]
  * @param {string} [options.cwd]
- * @param {object} [options.stdout]
+ * @param {any} [options.stdin]
+ * @param {any} [options.stdout]
  * @param {string} [options.backendVersion]
  * @param {Function} [options.install]
+ * @param {Function} [options.selectTemplate]
  * @returns {Promise<void>}
  */
 export async function runCli(argv, options = {}) {
   const cwd = options.cwd ?? process.cwd();
+  const stdin = options.stdin ?? process.stdin;
   const stdout = options.stdout ?? process.stdout;
   const install = options.install ?? installDependencies;
+  const selectTemplate = options.selectTemplate;
   const parsed = parseCliArgs(argv);
   if (parsed.help) {
     stdout.write(HELP_TEXT);
@@ -121,13 +126,23 @@ export async function runCli(argv, options = {}) {
         'Run "js-backend --help".',
     );
   }
+  let template = parsed.template;
+  if (template === undefined) {
+    if (selectTemplate) {
+      template = await selectTemplate();
+    } else if (stdin && stdin.isTTY && stdout && stdout.isTTY) {
+      template = await promptTemplate({input: stdin, output: stdout});
+    } else {
+      template = DEFAULT_TEMPLATE;
+    }
+  }
   const targetDir = path.resolve(cwd, parsed.targetDir);
   const displayTargetDir = parsed.targetDir;
   const result = await createProject({
     targetDir,
     force: parsed.force,
     backendVersion,
-    template: parsed.template,
+    template,
   });
   if (parsed.install) {
     stdout.write(`Installing dependencies in ${displayTargetDir}...\n`);

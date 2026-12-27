@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {PassThrough} from 'node:stream';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 
@@ -44,7 +45,7 @@ describe('CLI runCli', function () {
         extraArgs: [],
         force: true,
         install: false,
-        template: 'api-server',
+        template: undefined,
         help: false,
         version: false,
       });
@@ -104,6 +105,7 @@ describe('CLI runCli', function () {
         const installCalls = [];
         await runCli(['create', 'my-api'], {
           cwd: root,
+          stdin: {isTTY: false},
           stdout: output.stream,
           backendVersion: '1.2.3',
           install: async targetDir => {
@@ -123,6 +125,102 @@ describe('CLI runCli', function () {
           path.join(targetDir, 'src/models/user.js'),
         );
         expect(userModel.isFile()).to.be.true;
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+
+    it('should prompt via selectTemplate when --template is omitted', async function () {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'js-backend-cli-'));
+      try {
+        let called = 0;
+        await runCli(['create', 'my-app', '--no-install'], {
+          cwd: root,
+          stdout: createOutput().stream,
+          backendVersion: '1.2.3',
+          selectTemplate: async () => {
+            called += 1;
+            return 'hello-world';
+          },
+        });
+        expect(called).to.equal(1);
+        const targetDir = path.join(root, 'my-app');
+        const routeFile = await fs.stat(
+          path.join(targetDir, 'src/routes/main.js'),
+        );
+        expect(routeFile.isFile()).to.be.true;
+        await expect(
+          fs.stat(path.join(targetDir, 'src/models')),
+        ).to.be.rejectedWith('ENOENT');
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+
+    it('should skip selectTemplate when --template is provided', async function () {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'js-backend-cli-'));
+      try {
+        let called = 0;
+        await runCli(
+          ['create', 'my-app', '--template', 'hello-world', '--no-install'],
+          {
+            cwd: root,
+            stdout: createOutput().stream,
+            backendVersion: '1.2.3',
+            selectTemplate: async () => {
+              called += 1;
+              return 'api-server';
+            },
+          },
+        );
+        expect(called).to.equal(0);
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+
+    it('should prompt interactively in TTY mode when --template is omitted', async function () {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'js-backend-cli-'));
+      try {
+        const stdin = Object.assign(new PassThrough(), {isTTY: true});
+        const stdout = Object.assign(new PassThrough(), {isTTY: true});
+        let output = '';
+        stdout.on('data', chunk => {
+          output += chunk.toString('utf8');
+        });
+        stdin.end('2\n');
+        await runCli(['create', 'my-app', '--no-install'], {
+          cwd: root,
+          stdin,
+          stdout,
+          backendVersion: '1.2.3',
+        });
+        expect(output).to.include('Select a project template:');
+        const targetDir = path.join(root, 'my-app');
+        await expect(
+          fs.stat(path.join(targetDir, 'src/models')),
+        ).to.be.rejectedWith('ENOENT');
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+
+    it('should not create the target directory when prompt is cancelled', async function () {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'js-backend-cli-'));
+      try {
+        await expect(
+          runCli(['create', 'my-app', '--no-install'], {
+            cwd: root,
+            stdout: createOutput().stream,
+            backendVersion: '1.2.3',
+            selectTemplate: async () => {
+              throw new Error('Template selection cancelled.');
+            },
+          }),
+        ).to.be.rejectedWith('Template selection cancelled.');
+        await expect(fs.stat(path.join(root, 'my-app'))).to.be.rejectedWith(
+          'ENOENT',
+        );
       } finally {
         await fs.rm(root, {recursive: true, force: true});
       }
@@ -183,6 +281,7 @@ describe('CLI runCli', function () {
         let installCalled = false;
         await runCli(['create', 'my-api', '--no-install'], {
           cwd: root,
+          stdin: {isTTY: false},
           stdout: output.stream,
           backendVersion: '1.2.3',
           install: async () => {
@@ -203,6 +302,7 @@ describe('CLI runCli', function () {
         await expect(
           runCli(['create', 'my-api'], {
             cwd: root,
+            stdin: {isTTY: false},
             stdout: output.stream,
             backendVersion: '1.2.3',
             install: async () => {

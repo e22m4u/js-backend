@@ -1,7 +1,5 @@
 import {parseArgs} from 'node:util';
 
-import {DEFAULT_TEMPLATE} from './create-project.js';
-
 /**
  * Текст справки CLI.
  *
@@ -12,10 +10,13 @@ export const HELP_TEXT = `Usage:
 
 Options:
   -f, --force            allow writing to a non-empty directory
-  -t, --template <name>  project template: api-server (default), hello-world
+  -t, --template <name>  project template: api-server, hello-world
       --no-install       skip dependency installation
   -h, --help             show this help
   -v, --version          show the package version
+
+If --template is omitted in an interactive terminal, CLI prompts to choose
+a template. Otherwise, "api-server" is used by default.
 
 Examples:
   js-backend create my-api
@@ -55,7 +56,7 @@ export function parseCliArgs(argv) {
     extraArgs,
     force: Boolean(parsed.values.force),
     install: !parsed.values['no-install'],
-    template: parsed.values.template ?? DEFAULT_TEMPLATE,
+    template: parsed.values.template,
     help: Boolean(parsed.values.help),
     version: Boolean(parsed.values.version),
   };
