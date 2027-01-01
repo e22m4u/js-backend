@@ -1,13 +1,16 @@
+import {requireAuth} from './require-auth.js';
 import {createHttpError} from '../utils/create-http-error.js';
 
 /**
  * Create a hook that requires a valid access token and the given role.
  *
- * @param {Function} requireAuth
+ * The closure is used only for the role name, and the returned hook can be
+ * created once at the module level.
+ *
  * @param {string} roleName
  * @returns {Function}
  */
-export function createRequireRoleHook(requireAuth, roleName) {
+export function requireRole(roleName) {
   return async ctx => {
     await requireAuth(ctx);
     const roles = Array.isArray(ctx.state.user?.roles)

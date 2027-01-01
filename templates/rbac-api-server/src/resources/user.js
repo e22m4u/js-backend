@@ -1,6 +1,4 @@
-import {USER_ROLES} from '../constants/user-roles.js';
-import {createRequireAuthHook} from '../hooks/create-require-auth-hook.js';
-import {createRequireRoleHook} from '../hooks/create-require-role-hook.js';
+import {requireAdmin} from '../hooks/require-admin.js';
 import {hashUserPassword} from '../use-cases/user-password/hash-user-password.js';
 
 /**
@@ -19,8 +17,6 @@ async function hashPasswordInBody(ctx) {
 }
 
 export default app => {
-  const requireAuth = createRequireAuthHook(app);
-  const requireAdmin = createRequireRoleHook(requireAuth, USER_ROLES.ADMIN);
   app.defineResource({
     model: 'user',
     preHandler: requireAdmin,

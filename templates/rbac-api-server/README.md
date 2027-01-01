@@ -64,6 +64,25 @@ Authorization: Bearer <accessToken>
 Истёкшие и отозванные токены отклоняются с `401`. Запросы без обязательной
 роли отклоняются с `403`.
 
+### Хуки авторизации
+
+Проверка токена и роли выполняется локальными хуками `preHandler`:
+
+- `src/hooks/require-auth.js` - `requireAuth(ctx)` проверяет bearer-токен,
+  находит пользователя и записывает `ctx.state.user` и
+  `ctx.state.accessToken`. Экземпляр приложения берется из контейнера
+  запроса (`ctx.container.get(Application)`), поэтому хук не нуждается в
+  фабрике и используется как обычная функция. Повторный вызов хука не
+  выполняет запросы к репозиториям;
+- `src/hooks/require-role.js` - `requireRole(roleName)` вызывает
+  `requireAuth` и проверяет наличие роли у текущего пользователя;
+- `src/hooks/require-admin.js` - готовый хук `requireAdmin`, созданный
+  через `requireRole` для роли `admin`.
+
+Хуки подключаются в декларациях ресурсов и операций: `preHandler: requireAuth`
+в `src/resources/auth.js` и `preHandler: requireAdmin` в
+`src/resources/user.js` и `src/resources/role.js`.
+
 ## Эндпоинты
 
 Все маршруты приложения используют префикс `/api` (`basePath`):

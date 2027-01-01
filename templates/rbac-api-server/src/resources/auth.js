@@ -1,12 +1,11 @@
 import {DataType} from '@e22m4u/js-backend';
 import {createHttpError} from '../utils/create-http-error.js';
-import {createRequireAuthHook} from '../hooks/create-require-auth-hook.js';
+import {requireAuth} from '../hooks/require-auth.js';
 import {issueAccessToken} from '../use-cases/access-token/issue-access-token.js';
 import {revokeAccessToken} from '../use-cases/access-token/revoke-access-token.js';
 import {verifyUserPassword} from '../use-cases/user-password/verify-user-password.js';
 
 export default app => {
-  const requireAuth = createRequireAuthHook(app);
   app.defineResource({
     path: '/auth',
     operations: {
