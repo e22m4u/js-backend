@@ -1,47 +1,53 @@
 import {builtInModels} from './models/index.js';
-import {isPlainObject} from './utils/is-plain-object.js';
 import {ResourceRegistry} from './resource-registry.js';
+import {isPlainObject} from './utils/is-plain-object.js';
 import {ResourceSchemaGenerator} from './schema-generator.js';
-import {
-  APPLICATION_HOOK_TYPES,
-  ApplicationHookType,
-  ApplicationHookRegistry,
-} from './application-hook-registry.js';
+import {HttpStaticRouter} from '@e22m4u/js-http-static-router';
+import {Service, isServiceContainer} from '@e22m4u/js-service';
 import {buildEmptyExample} from './utils/build-empty-example.js';
 import {loadAutoload, validateAutoloadOption} from './autoload.js';
 import {buildQueryParameter} from './utils/build-query-parameter.js';
 import {builtInOperations} from './operations/built-in-operations.js';
+import {TrieRouterJsonSchema} from '@e22m4u/js-trie-router-json-schema';
+import {createRouteHooks} from './operation-helpers/create-route-hooks.js';
+import {createStripHiddenHook} from './operation-helpers/create-strip-hidden-hook.js';
+import {extractPathParamNames} from './operation-helpers/extract-path-param-names.js';
+import {wrapHandlerWithStatus} from './operation-helpers/wrap-handler-with-status.js';
+import {createRouteJsonSchema} from './operation-helpers/create-route-json-schema.js';
+import {compileOperationSchemas} from './operation-helpers/compile-operation-schemas.js';
+import {validateRouteDeclaration} from './operation-helpers/validate-route-declaration.js';
+import {createRemoveReadOnlyHook} from './operation-helpers/create-remove-read-only-hook.js';
+import {normalizeResourceDefinition} from './application-helpers/normalize-resource-definition.js';
+import {validateOperationDeclaration} from './operation-helpers/validate-operation-declaration.js';
+
 import {
-  normalizeBasePathOption,
+  ApplicationHookType,
+  ApplicationHookRegistry,
+  APPLICATION_HOOK_TYPES,
+} from './application-hook-registry.js';
+
+import {
   normalizeHooksOption,
   normalizeOpenApiOption,
+  normalizeBasePathOption,
 } from './application-helpers/normalize-option-helpers.js';
+
 import {
-  applyOpenApiOperationExamples,
-  createOpenApiSchemaCopy,
   getStatusDescription,
+  createOpenApiSchemaCopy,
+  applyOpenApiOperationExamples,
 } from './application-helpers/openapi-helpers.js';
+
 import {
   resolveOperationModelReference,
   validateOperationModelReferences,
 } from './application-helpers/operation-reference-helpers.js';
+
 import {
   createPrimaryKeySchema,
   getPrimaryKeyPropertyName,
   resolvePrimaryKeyDataType,
 } from './application-helpers/primary-key-helpers.js';
-import {normalizeResourceDefinition} from './application-helpers/normalize-resource-definition.js';
-import {HttpStaticRouter} from '@e22m4u/js-http-static-router';
-import {TrieRouterJsonSchema} from '@e22m4u/js-trie-router-json-schema';
-import {createStripHiddenHook} from './operation-helpers/create-strip-hidden-hook.js';
-import {createRouteHooks} from './operation-helpers/create-route-hooks.js';
-import {extractPathParamNames} from './operation-helpers/extract-path-param-names.js';
-import {wrapHandlerWithStatus} from './operation-helpers/wrap-handler-with-status.js';
-import {createRouteJsonSchema} from './operation-helpers/create-route-json-schema.js';
-import {compileOperationSchemas} from './operation-helpers/compile-operation-schemas.js';
-import {createRemoveReadOnlyHook} from './operation-helpers/create-remove-read-only-hook.js';
-import {validateRouteDeclaration} from './operation-helpers/validate-route-declaration.js';
-import {validateOperationDeclaration} from './operation-helpers/validate-operation-declaration.js';
 
 import {
   ModelMetaRegistry,
@@ -54,7 +60,6 @@ import {
   normalizePath,
 } from './utils/apply-base-path.js';
 
-import {Service, isServiceContainer} from '@e22m4u/js-service';
 import {
   OADocumentBuilder,
   TrieRouterOpenApi,

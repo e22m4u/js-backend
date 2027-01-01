@@ -4,7 +4,7 @@
 ![license](https://img.shields.io/badge/license-mit-blue.svg)
 
 Backend-фреймворк для Node.js: источники данных, модели, ресурсы,
-валидация входящих данных и OpenAPI документ.
+валидация входящих данных и OpenAPI-документ.
 
 - Создание проекта через CLI одной командой.
 - Источники данных, модели, ресурсы и маршруты описываются декларативно.
@@ -12,17 +12,18 @@ Backend-фреймворк для Node.js: источники данных, мо
 - Встроенные операции над данными модели.
 - Ресурсы без модели для health, webhooks и других эндпоинтов.
 - Валидация `params`, `query` и `body` по объявленным типам.
-- Проекции моделей и OpenAPI документ 3.1.2.
+- Проекции моделей и OpenAPI-документ 3.1.2.
 - Глобальные и локальные хуки `preHandler` и `postHandler`.
 
 ## Содержание
 
 - [Установка](#установка)
 - [Импорт](#импорт)
-- [Создание проекта](#создание-проекта)
-- [Структура проекта](#структура-проекта)
 - [Описание](#описание)
   - [Терминология](#терминология)
+- [Базовый пример](#базовый-пример)
+- [Создание проекта](#создание-проекта)
+- [Структура проекта](#структура-проекта)
 - [Источник данных](#источник-данных)
   - [Адаптеры](#адаптеры)
 - [Модель](#модель)
@@ -35,12 +36,32 @@ Backend-фреймворк для Node.js: источники данных, мо
   - [Переопределение операций](#переопределение-операций)
   - [Ресурс без модели](#ресурс-без-модели)
   - [Хуки](#хуки)
+  - [Lifecycle-хуки приложения](#lifecycle-хуки-приложения)
 - [Маршрут](#маршрут)
+  - [Контекст запроса](#контекст-запроса)
   - [Статический маршрут](#статический-маршрут)
 - [Опции приложения](#опции-приложения)
+- [Справочник API](#справочник-api)
+  - [Метод defineDatasource](#метод-definedatasource)
+  - [Метод defineModel](#метод-definemodel)
+  - [Метод defineResource](#метод-defineresource)
+  - [Метод defineRoute](#метод-defineroute)
+  - [Метод defineStaticRoute](#метод-definestaticroute)
+  - [Метод addHook](#метод-addhook)
+  - [Метод build](#метод-build)
+  - [Метод getRepository](#метод-getrepository)
+  - [Метод handleRequest](#метод-handlerequest)
+  - [Метод getService](#метод-getservice)
+  - [Метод getRegisteredService](#метод-getregisteredservice)
+  - [Метод hasService](#метод-hasservice)
+  - [Метод addService](#метод-addservice)
+  - [Метод useService](#метод-useservice)
+  - [Метод setService](#метод-setservice)
 - [OpenAPI](#openapi)
 - [Ошибки](#ошибки)
-- [Тестирование](#тестирование)
+- [Ограничения](#ограничения)
+- [Отладка](#отладка)
+- [Тесты](#тесты)
 - [Лицензия](#лицензия)
 
 ## Установка
@@ -53,7 +74,7 @@ npm install @e22m4u/js-backend
 
 ## Импорт
 
-Пакет поддерживает ESM и CommonJS.
+Модуль поддерживает ESM и CommonJS стандарты.
 
 *ESM*
 
@@ -66,6 +87,196 @@ import {Application, DataType} from '@e22m4u/js-backend';
 ```js
 const {Application, DataType} = require('@e22m4u/js-backend');
 ```
+
+## Описание
+
+Приложение собирается из источников данных, моделей, ресурсов и
+маршрутов:
+
+```mermaid
+flowchart TD
+
+  APP[Application]
+  DS[Источник данных]
+  AD[Адаптер]
+  M[Модель]
+  REP[Репозиторий]
+  RES[Ресурс]
+  RT[Маршрут]
+
+  APP --> DS
+  APP --> RES
+  APP --> RT
+  DS --> AD
+  M --> DS
+  REP --> M
+  RES --> M
+```
+
+- *Источник данных* - задает подключение к базе через адаптер;
+- *Модель* - описывает свойства и связи документа;
+- *Репозиторий* - читает и записывает данные модели;
+- *Ресурс* - публикует операции с моделью по HTTP;
+- *Маршрут* - объявляет отдельный HTTP-эндпоинт без привязки к модели.
+
+### Терминология
+
+Описание ключевых понятий.
+
+- **Источник данных** (*Datasource*) - именованная конфигурация
+подключения к базе данных. Содержит название адаптера и параметры
+соединения.
+
+- **Адаптер** (*Adapter*) - реализация взаимодействия с конкретной базой
+данных. Подключается по имени пакета
+`@e22m4u/js-repository-<name>-adapter`.
+
+- **Модель** (*Model*) - описание структуры документа. Содержит свойства,
+связи и проекции `hidden` и `readOnly`.
+
+- **Свойство** (*Property*) - описание отдельного поля модели. Определяет
+тип значения, обязательность наличия и значение по умолчанию.
+
+- **Связь** (*Relation*) - отношение между моделями, включаемое в выборку
+опцией `include`.
+
+- **Проекция** (*Projection*) - набор свойств модели для конкретного
+случая: `user` для ответа, `userInput` для входящих данных и
+`userPartialInput` для частичного обновления.
+
+- **Репозиторий** (*Repository*) - интерфейс чтения и записи данных
+модели.
+
+- **Ресурс** (*Resource*) - публикация операций модели по HTTP.
+
+- **Операция** (*Operation*) - эндпоинт ресурса с HTTP-методом, путем,
+схемами запроса и обработчиком.
+
+- **Маршрут** (*Route*) - эндпоинт, объявленный вне ресурса.
+
+*i. Понятия «источник данных», «модель», «свойство», «связь» и
+«репозиторий» принадлежат пакету
+[@e22m4u/js-repository](https://www.npmjs.com/package/@e22m4u/js-repository)
+и описаны в его документации.*
+
+## Базовый пример
+
+Пример повторяет шаблон `base-api-server`, который создается командой
+`create` (см. [Создание проекта](#создание-проекта)). Объявления
+раскладываются по каталогам `src`:
+
+```txt
+.
+├── src
+│   ├── datasources
+│   │   └── db.js
+│   ├── models
+│   │   └── task.js
+│   └── resources
+│       └── task.js
+└── index.js
+```
+
+Источник данных.
+
+```js
+// src/datasources/db.js
+export default app => {
+  app.defineDatasource({
+    name: 'db',
+    adapter: 'memory',
+  });
+};
+```
+
+Модель.
+
+```js
+// src/models/task.js
+import {DataType} from '@e22m4u/js-backend';
+
+export default app => {
+  app.defineModel({
+    name: 'task',
+    datasource: 'db',
+    properties: {
+      title: {
+        type: DataType.STRING,
+        required: true,
+        unique: true,
+      },
+      completed: {
+        type: DataType.BOOLEAN,
+        default: false,
+      },
+      createdAt: {
+        type: DataType.STRING,
+        default: () => new Date().toISOString(),
+      },
+    },
+    readOnly: ['createdAt'],
+  });
+};
+```
+
+Ресурс.
+
+```js
+// src/resources/task.js
+export default app => {
+  app.defineResource({
+    model: 'task',
+  });
+};
+```
+
+Точка входа создает приложение, собирает его и запускает сервер.
+
+```js
+// index.js
+import http from 'node:http';
+import path from 'node:path';
+import {Application} from '@e22m4u/js-backend';
+
+const app = new Application({
+  basePath: '/api',
+  openApi: true,
+  autoload: path.join(import.meta.dirname, 'src'),
+});
+
+await app.build();
+
+const server = http.createServer(app.handleRequest);
+
+server.listen(3000, 'localhost');
+```
+
+Запуск сервера.
+
+```bash
+node index.js
+```
+
+Запросы к созданному эндпоинту.
+
+```js
+// POST /api/tasks {"title": "First task"}
+// -> 201 Created
+// {"id":1,"title":"First task","completed":false,"createdAt":"2027-01-01T00:00:00.000Z"}
+
+// GET /api/tasks
+// -> 200 OK
+// [{"id":1,"title":"First task","completed":false,"createdAt":"2027-01-01T00:00:00.000Z"}]
+
+// GET /api/tasks/999
+// -> 404 Not Found
+// {"error": {"message": "Model \"task\" with id 999 was not found."}}
+```
+
+Заголовок `Content-Type` ответа определяется типом данных: для объекта,
+массива, числа и логического значения это `application/json`, для строки
+`text/plain`, для буфера и потока `application/octet-stream`. Пустой
+результат операции отправляется со статусом `204` и без тела.
 
 ## Создание проекта
 
@@ -83,9 +294,9 @@ npm start
 - `npm start` - запуск сервера;
 - `npm run dev` - запуск сервера с перезапуском при изменении файлов.
 
-Флаги команды `create`:
+**Флаги команды `create`**
 
-| Флаг | Описание |
+| флаг | описание |
 |---|---|
 | `-t, --template <name>` | название шаблона проекта |
 | `--no-install` | не устанавливать зависимости |
@@ -93,29 +304,38 @@ npm start
 | `-h, --help` | справка по команде |
 | `-v, --version` | версия пакета |
 
+**Шаблоны**
+
+| шаблон | описание |
+|---|---|
+| [`base-api-server`](templates/base-api-server/README.md) | REST API сервер с ресурсом `task` и Swagger UI |
+| [`hello-world`](templates/hello-world/README.md) | минимальный веб-сервер с одним маршрутом |
+| [`rbac-api-server`](templates/rbac-api-server/README.md) | REST API сервер с пользователями, ролями, аутентификацией и RBAC |
+
 Без флага `--template` CLI предлагает выбрать шаблон в интерактивном
 терминале и выводит название и описание каждого варианта, а в
-неинтерактивном режиме использует шаблон по умолчанию.
-Актуальный список шаблонов и параметры команды приведены в справке
+неинтерактивном режиме использует шаблон по умолчанию. Актуальный список
+шаблонов и параметры команды приведены в справке
 `npx @e22m4u/js-backend create --help`.
 
 ## Структура проекта
 
 Проект состоит из точки входа `index.js` и каталога `src`:
 
-```text
-src/
-  boot/
-  datasources/
-  models/
-  resources/
-  routes/
-index.js
+```txt
+.
+├── src
+│   ├── boot
+│   ├── datasources
+│   ├── models
+│   ├── resources
+│   └── routes
+└── index.js
 ```
 
 Каталог `src` передается приложению опцией `autoload`.
 
-| Каталог | Назначение |
+| каталог | назначение |
 |---|---|
 | `boot` | императивная подготовка до загрузки деклараций |
 | `datasources` | источники данных и подключения к базам |
@@ -132,21 +352,17 @@ export default app => {
 };
 ```
 
-Экземпляр предоставляет методы:
+В файлах каталога `src` доступны декларативные методы экземпляра:
 
 - `defineDatasource` - объявляет источник данных;
 - `defineModel` - объявляет модель;
 - `defineResource` - объявляет ресурс;
 - `defineRoute` - объявляет пользовательский маршрут;
 - `defineStaticRoute` - объявляет статический маршрут;
-- `addHook` - добавляет глобальный HTTP-хук или lifecycle-хук;
-- `getRepository` - возвращает репозиторий модели;
-- `getService` - возвращает сервис, создавая его при необходимости;
-- `getRegisteredService` - возвращает зарегистрированный сервис;
-- `hasService` - проверяет наличие сервиса в контейнере;
-- `addService` - добавляет конструктор сервиса в контейнер;
-- `useService` - добавляет конструктор и создаёт экземпляр сервиса;
-- `setService` - регистрирует готовый экземпляр сервиса.
+- `addHook` - добавляет глобальный HTTP-хук или lifecycle-хук.
+
+*i. Сигнатуры методов и работа с сервисами контейнера описаны в разделе
+[Справочник API](#справочник-api).*
 
 Каталог `boot` загружается первым и предназначен для императивной
 подготовки: загрузки переменных окружения и конфигурации, настройки
@@ -182,61 +398,10 @@ autoload: {
 }
 ```
 
-Точка входа создает приложение, собирает его и запускает сервер:
-
-```js
-import http from 'node:http';
-import path from 'node:path';
-import {Application} from '@e22m4u/js-backend';
-
-const app = new Application({
-  basePath: '/api',
-  staticBaseDir: import.meta.dirname,
-  openApi: true,
-  autoload: path.join(import.meta.dirname, 'src'),
-});
-
-await app.build();
-
-const server = http.createServer(app.handleRequest);
-
-server.listen(3000, 'localhost');
-```
-
-Метод `build()` асинхронный и вызывается до старта сервера. Он
-загружает каталоги `autoload`, проверяет декларации, строит маршруты и
-выполняет lifecycle-хуки (сейчас доступен `afterBuild`).
-
-## Описание
-
-Приложение собирается из источников данных, моделей, ресурсов и
-маршрутов:
-
-```mermaid
-flowchart TD
-
-  APP[Application]
-  DS[Источник данных]
-  AD[Адаптер]
-  M[Модель]
-  REP[Репозиторий]
-  RES[Ресурс]
-  RT[Маршрут]
-
-  APP --> DS
-  APP --> RES
-  APP --> RT
-  DS --> AD
-  M --> DS
-  REP --> M
-  RES --> M
-```
-
-- **Источник данных** задает подключение к базе через *адаптер*;
-- **Модель** описывает свойства и связи документа;
-- **Репозиторий** читает и записывает данные модели;
-- **Ресурс** публикует операции с моделью по HTTP;
-- **Маршрут** объявляет отдельный HTTP-эндпоинт без привязки к модели.
+Метод `build()` асинхронный и вызывается до старта сервера. Он загружает
+каталоги `autoload`, проверяет декларации, строит маршруты и выполняет
+lifecycle-хуки приложения, описанные в разделе
+[Lifecycle-хуки приложения](#lifecycle-хуки-приложения).
 
 ## Источник данных
 
@@ -251,8 +416,14 @@ export default app => {
 };
 ```
 
-- `name` - имя источника, на которое ссылаются модели;
-- `adapter` - имя адаптера базы данных.
+**Параметры**
+
+- `name: string` имя источника данных, на которое ссылаются модели;
+- `adapter: string` имя адаптера базы данных.
+
+*i. Параметры подключения передаются в том же объекте определения:
+`host`, `port`, `database` и другие. Состав параметров определяется
+адаптером.*
 
 ### Адаптеры
 
@@ -260,10 +431,12 @@ export default app => {
 адаптеров имеют общее правило имени
 `@e22m4u/js-repository-<name>-adapter`.
 
-| Адаптер | Описание | Установка |
+| адаптер | описание | установка |
 |---|---|---|
 | `memory` | база данных в памяти процесса | встроенный |
-| `mongodb` | MongoDB | `@e22m4u/js-repository-mongodb-adapter` |
+| `mongodb` | MongoDB | [`@e22m4u/js-repository-mongodb-adapter`](https://www.npmjs.com/package/@e22m4u/js-repository-mongodb-adapter) |
+
+**Пример**
 
 Внешний адаптер устанавливается отдельным пакетом:
 
@@ -286,7 +459,8 @@ export default app => {
 };
 ```
 
-Список параметров приведен в документации пакета адаптера.
+*i. Список параметров подключения приведен в документации пакета
+адаптера.*
 
 ## Модель
 
@@ -317,29 +491,31 @@ export default app => {
 };
 ```
 
-- `name` - имя модели;
-- `datasource` - имя источника данных;
-- `properties` - свойства модели, их типы и обязательность;
-- `relations` - связи с другими моделями;
-- `hidden` - свойства, исключаемые из ответов;
-- `readOnly` - свойства, исключаемые из входящих данных.
+**Параметры**
 
-Модель не публикует HTTP-маршруты. Для появления эндпоинтов
-объявляется ресурс.
+- `name: string` имя модели;
+- `datasource: string` имя источника данных;
+- `properties: object` свойства модели, их типы и обязательность;
+- `relations: object` связи с другими моделями;
+- `hidden: string[]` свойства, исключаемые из ответов;
+- `readOnly: string[]` свойства, исключаемые из входящих данных.
+
+*i. Модель не публикует HTTP-маршруты. Для появления эндпоинтов
+объявляется [ресурс](#ресурс).*
 
 ### Свойства
 
 Свойства объявляются в поле `properties`. Тип задается константами
 `DataType`:
 
-| Тип | Значение |
-|---|---|
-| `DataType.STRING` | строка |
-| `DataType.NUMBER` | число |
-| `DataType.BOOLEAN` | логическое значение |
-| `DataType.ARRAY` | массив |
-| `DataType.OBJECT` | объект |
-| `DataType.ANY` | любое значение |
+- `DataType.ANY` разрешено любое значение;
+- `DataType.STRING` только значение типа `string`;
+- `DataType.NUMBER` только значение типа `number`;
+- `DataType.BOOLEAN` только значение типа `boolean`;
+- `DataType.ARRAY` только значение типа `array`;
+- `DataType.OBJECT` только значение типа `object`.
+
+**Пример**
 
 ```js
 properties: {
@@ -355,12 +531,29 @@ properties: {
 }
 ```
 
-- `type` - тип значения свойства;
-- `required` - обязательность свойства;
-- `default` - значение по умолчанию или функция, возвращающая его.
+Свойство задается сокращенно типом (`active: DataType.BOOLEAN`) или
+объектом с опциями, как `name` и `age` в примере выше.
 
-Свойство можно задать сокращенно типом (`active: DataType.BOOLEAN`) или
-объектом с опциями, как у `name` и `age` в примере выше.
+**Параметры свойства**
+
+- `type: DataType` тип значения свойства;
+- `required: boolean` обязательность наличия свойства;
+- `default: any` значение по умолчанию или функция, возвращающая его;
+- `unique: boolean | string` проверять значение на уникальность;
+- `primaryKey: boolean` объявить свойство первичным ключом;
+- `columnName: string` переопределение названия колонки;
+- `columnType: string` тип колонки (определяется адаптером);
+- `itemType: DataType` тип элемента массива (для `DataType.ARRAY`);
+- `model: string` модель объекта (для `DataType.OBJECT`);
+- `itemModel: string` модель элемента массива (для `DataType.ARRAY`).
+
+*i. Описание типов и проверок свойств принадлежит пакету
+[@e22m4u/js-repository](https://www.npmjs.com/package/@e22m4u/js-repository)
+(см. раздел «Свойства» его документации).*
+
+*i. Опции `hidden` и `readOnly` объявляются в модели, а не в свойстве.
+Списки должны содержать имена существующих свойств модели без повторов,
+иначе `build()` выбрасывает `InvalidArgumentError`.*
 
 ### Связи
 
@@ -373,19 +566,21 @@ relations: {
     type: RelationType.REFERENCES_MANY,
     model: 'role',
   },
-},
+}
 ```
 
-| Тип | Описание |
+| тип | описание |
 |---|---|
 | `RelationType.BELONGS_TO` | ссылка на целевую модель по идентификатору |
 | `RelationType.HAS_ONE` | обратная сторона `belongsTo`, одна запись |
 | `RelationType.HAS_MANY` | обратная сторона `belongsTo`, много записей |
 | `RelationType.REFERENCES_MANY` | ссылка на записи целевой модели массивом |
 
-- `type` - тип связи;
-- `model` - имя целевой модели;
-- `foreignKey` - свойство внешнего ключа, необязательное поле.
+**Параметры**
+
+- `type: RelationType` тип связи;
+- `model: string` имя целевой модели;
+- `foreignKey: string` свойство внешнего ключа, необязательное поле.
 
 ### Репозиторий
 
@@ -395,7 +590,7 @@ relations: {
 const userRepository = app.getRepository('user');
 ```
 
-| Метод | Описание |
+| метод | описание |
 |---|---|
 | `create(data)` | создает запись |
 | `find(filter)` | возвращает массив записей |
@@ -422,25 +617,16 @@ const users = await app.getRepository('user').find({
 });
 ```
 
-Условия `where` поддерживают операторы:
+**Операторы `where`**
 
-- `eq`
-- `neq`
-- `gt`
-- `lt`
-- `gte`
-- `lte`
-- `inq`
-- `nin`
-- `between`
-- `exists`
-- `like`
-- `nlike`
-- `ilike`
-- `nilike`
-- `regexp`
+- `eq`, `neq`, `gt`, `lt`, `gte`, `lte`, `inq`, `nin`, `between`,
+  `exists`, `like`, `nlike`, `ilike`, `nilike`, `regexp`;
+- логические операторы `and` и `or`.
 
-А также логические операторы `and` и `or`.
+*i. Условие допускает сокращенную запись: `{active: true}` равнозначно
+`{active: {eq: true}}`. Описание методов, фильтрации и операторов
+приведено в документации пакета
+[@e22m4u/js-repository](https://www.npmjs.com/package/@e22m4u/js-repository).*
 
 ## Ресурс
 
@@ -456,21 +642,28 @@ export default app => {
 };
 ```
 
-- `model` - имя модели ресурса;
-- `path` - базовый путь, по умолчанию `/${pluralize(model)}`;
-- `expose` - имена публикуемых операций, без поля публикуются все;
-- `operations` - пользовательские операции;
-- `overrides` - частичное переопределение встроенных и пользовательских
-  операций;
-- `preHandler` и `postHandler` - локальные хуки всех операций ресурса.
+**Параметры**
 
-Пустой `expose: []` отключает маршруты ресурса.
+- `model: string` имя модели ресурса;
+- `path: string` базовый путь, по умолчанию `/${pluralize(model)}`;
+- `expose: string[]` имена публикуемых операций, без поля публикуются все;
+- `operations: object` пользовательские операции
+  (см. [Пользовательские операции](#пользовательские-операции));
+- `overrides: object` частичное переопределение встроенных и
+  пользовательских операций
+  (см. [Переопределение операций](#переопределение-операций));
+- `preHandler: OperationHook | OperationHook[]` локальные хуки всех
+  операций ресурса;
+- `postHandler: OperationHook | OperationHook[]` локальные хуки всех
+  операций ресурса.
+
+*i. Пустой `expose: []` отключает маршруты ресурса.*
 
 ### Встроенные операции
 
 Ресурс с моделью получает встроенные операции:
 
-| Операция | Метод и путь | Ответ |
+| операция | метод и путь | ответ |
 |---|---|---|
 | `find` | `GET {path}` | массив записей |
 | `findById` | `GET {path}/:id` | запись или `404` |
@@ -486,8 +679,8 @@ export default app => {
 Операции `find`, `findById`, `create`, `patchById` и `replaceById`
 поддерживают query-параметр `filter` в виде JSON-строки:
 
-```http
-GET /users?filter={"where":{"name":"Alice"},"limit":10}
+```js
+// GET /users?filter={"where":{"name":"Alice"},"limit":10}
 ```
 
 Объект фильтра может содержать `where`, `include`, `fields`, `order`,
@@ -549,21 +742,28 @@ export default app => {
 };
 ```
 
-- `method` и `path` - HTTP-метод и путь относительно ресурса;
-- `params`, `query`, `body` - описание параметров и тела запроса;
-- `returns` - описание ответа, например имя модели;
-- `status` - код ответа от `200` до `299`;
-- `preHandler` и `postHandler` - локальные хуки операции;
-- `handler` - функция обработчика, получающая контекст запроса.
+**Параметры операции**
 
-Без поля `status` ответ получает `200`, а при пустом результате `204`.
-Из ответа удаляются свойства `hidden`, из входящих данных - `readOnly`.
+- `method: string` HTTP-метод операции;
+- `path: string` путь относительно пути ресурса;
+- `params: object` описание параметров пути;
+- `query: object` описание query-параметров;
+- `body: object` описание тела запроса;
+- `returns: string | object` описание ответа, например имя модели;
+- `status: number` код ответа от `200` до `299`;
+- `description: string` описание операции для OpenAPI-документа;
+- `preHandler: OperationHook | OperationHook[]` локальные хуки операции;
+- `postHandler: OperationHook | OperationHook[]` локальные хуки операции;
+- `handler: (ctx: RequestContext) => any` обработчик операции.
+
+*i. Без поля `status` ответ получает `200`, а при пустом результате `204`.
+Из ответа удаляются свойства `hidden`, из входящих данных - `readOnly`.*
 
 ### Переопределение операций
 
 Поле `overrides` задает поверхностный патч существующей встроенной или
-объявленной операции в `operations`. Переопределяются только указанные поля,
-остальные (`method`, `path`, `status`, схемы, хуки) сохраняются.
+объявленной операции в `operations`. Переопределяются только указанные
+поля, остальные (`method`, `path`, `status`, схемы, хуки) сохраняются.
 
 ```js
 import {operations} from '@e22m4u/js-backend';
@@ -620,18 +820,43 @@ export default app => {
 
 ### Хуки
 
-- `preHandler(ctx)` выполняется до обработчика; возврат значения
-  заменяет результат и пропускает основной обработчик (`handler`).
+- `preHandler(ctx)` выполняется до обработчика; возврат значения заменяет
+  результат и пропускает основной обработчик (`handler`);
 - `postHandler(ctx, data)` получает данные обработчика и может вернуть
   новое значение ответа.
 
-Хуки задаются глобально в опциях приложения, на уровне ресурса и локально в
-операции или маршруте `defineRoute`.
+Хуки задаются глобально в опциях приложения, на уровне ресурса и локально
+в операции или маршруте `defineRoute`.
 
-Глобальный HTTP-хук добавляется методом `app.addHook(type, hook)`.
-Тип хука задаётся строкой или константой `RouterHookType`
-(`preHandler`, `postHandler`, `onRequest`, `onDefineRoute`),
-а `hook` - функция-обработчик. Метод возвращает `app`.
+Глобальный HTTP-хук добавляется методом `app.addHook(type, hook)`. Тип
+хука задается строкой или константой `RouterHookType` (`preHandler`,
+`postHandler`, `onRequest`, `onDefineRoute`), а `hook` - функция-обработчик.
+Метод возвращает `app`.
+
+**Пример**
+
+```js
+import {RouterHookType} from '@e22m4u/js-backend';
+
+export default app => {
+  app.addHook(RouterHookType.PRE_HANDLER, async ctx => {
+    // проверка доступа до вызова обработчика
+  });
+};
+```
+
+Порядок выполнения:
+
+1. глобальный `preHandler`,
+2. `preHandler` ресурса,
+3. `preHandler` операции,
+4. `handler` обработчик,
+5. `postHandler` операции,
+6. `postHandler` ресурса,
+7. глобальный `postHandler`.
+
+*i. Внутреннее удаление `readOnly` выполняется до хуков, а удаление
+`hidden` из ответа - после них.*
 
 ### Lifecycle-хуки приложения
 
@@ -650,25 +875,14 @@ app.addHook(ApplicationHookType.AFTER_BUILD, async builtApp => {
 });
 ```
 
-Хук можно зарегистрировать и из каталога `boot`, где файл получает экземпляр
-приложения и вызывает `app.addHook`. Метод `build()` ожидает хуки
-последовательно в порядке регистрации. Ошибка хука отклоняет `build()` и
-не позволяет приложению считаться собранным. Повторный `build()` после
-успешной сборки хуки не запускает. Регистрация lifecycle-хука после
-завершения `build()` выбрасывает `InvalidArgumentError`.
+Хук можно зарегистрировать и из каталога `boot`, где файл получает
+экземпляр приложения и вызывает `app.addHook`. Метод `build()` ожидает
+хуки последовательно в порядке регистрации.
 
-Порядок выполнения:
-
-1. глобальный `preHandler`,
-2. `preHandler` ресурса,
-3. `preHandler` операции,
-4. `handler` обработчик,
-5. `postHandler` операции,
-6. `postHandler` ресурса,
-7. глобальный `postHandler`.
-
-Внутреннее удаление `readOnly` выполняется до хуков, а удаление `hidden`
-из ответа - после них.
+Ошибка хука отклоняет `build()` и не позволяет приложению считаться
+собранным. Повторный `build()` после успешной сборки хуки не запускает.
+Регистрация lifecycle-хука после завершения `build()` выбрасывает
+`InvalidArgumentError`.
 
 ## Маршрут
 
@@ -685,8 +899,18 @@ export default app => {
 };
 ```
 
-Метод `defineRoute` принимает объект с полями `method`, `path`,
-`params`, `query`, `body`, `preHandler`, `postHandler` и `handler`:
+**Параметры**
+
+- `method: string` HTTP-метод маршрута;
+- `path: string` абсолютный путь маршрута;
+- `params: object` описание параметров пути;
+- `query: object` описание query-параметров;
+- `body: object` описание тела запроса;
+- `preHandler: OperationHook | OperationHook[]` локальные хуки маршрута;
+- `postHandler: OperationHook | OperationHook[]` локальные хуки маршрута;
+- `handler: (ctx: RequestContext) => any` обработчик маршрута.
+
+**Пример**
 
 ```js
 import {DataType} from '@e22m4u/js-backend';
@@ -703,11 +927,6 @@ export default app => {
 };
 ```
 
-- `method` и `path` - HTTP-метод и абсолютный путь маршрута;
-- `params`, `query`, `body` - описание параметров и тела запроса;
-- `preHandler` и `postHandler` - локальные хуки маршрута;
-- `handler` - функция обработчика, получающая контекст запроса.
-
 Свойство в `params`, `query` и `body` задается типом (`DataType.STRING`)
 или объектом с опциями (`{type: DataType.STRING, required: true}`), как и
 свойство модели. Корневое значение `body` может быть именем модели,
@@ -720,17 +939,67 @@ export default app => {
 `readOnly` удаляются из входящих данных, а `hidden` из ответа не
 удаляются: декларация маршрута не описывает ответ.
 
-Маршруты загружаются последними и не входят в OpenAPI документ.
+*i. Опции хранилища `primaryKey`, `columnName`, `columnType` и `unique`
+в описании `params`, `query` и `body` недопустимы и приводят к
+`InvalidArgumentError`. Свойства `params` могут иметь только скалярный
+тип или массив скалярных типов.*
+
+Маршруты загружаются последними и не входят в OpenAPI-документ.
 Префикс `basePath` к ним не применяется. Поля `returns`, `status` и
 `description` не поддерживаются и приводят к `InvalidArgumentError`.
 Совпадение `method` и `path` с маршрутом ресурса, другим маршрутом или
 путем документа OpenAPI обнаруживается в `build()` до применения
 изменений.
 
+### Контекст запроса
+
+Обработчики операций, маршрутов и хуков получают контекст запроса
+`RequestContext` пакета `@e22m4u/js-trie-router`. В `handler` контекст
+передается единственным аргументом, а в `postHandler` - вторым
+аргументом вместе с данными обработчика.
+
+**Поля**
+
+- `container: ServiceContainer` контейнер запроса, дочерний от контейнера
+  приложения; дополнительно содержит `RequestContext`,
+  `IncomingMessage` и `ServerResponse`;
+- `request: IncomingMessage` исходный запрос Node.js;
+- `response: ServerResponse` исходный ответ Node.js;
+- `route: Route` сопоставленный маршрут;
+- `method: string` HTTP-метод запроса;
+- `path: string` путь запроса с query-строкой;
+- `pathname: string` путь запроса без query-строки;
+- `params: object` параметры пути;
+- `query: object` query-параметры;
+- `headers: object` заголовки запроса;
+- `cookies: object` cookies запроса;
+- `body: any` разобранное тело запроса;
+- `state: object` объект для данных, передаваемых между хуками;
+- `meta: RouteMeta` метаданные маршрута.
+
+**Пример**
+
+```js
+app.defineRoute({
+  method: 'GET',
+  path: '/whoami',
+  handler: ctx => ({
+    method: ctx.method,
+    pathname: ctx.pathname,
+    query: ctx.query,
+    userAgent: ctx.headers['user-agent'],
+  }),
+});
+```
+
+*i. Валидатор записывает приведенные значения обратно в контекст,
+поэтому в обработчик `params`, `query` и `body` попадают уже
+преобразованные данные.*
+
 ### Статический маршрут
 
 Статический маршрут как и обычные маршруты объявляется в каталоге `routes`
-с помощью специального метода `defineStaticRoute`:
+с помощью метода `defineStaticRoute`:
 
 ```js
 // src/routes/docs.js
@@ -749,17 +1018,17 @@ export default app => {
 };
 ```
 
-Поля определения:
+**Параметры**
 
-- `urlPath` - абсолютный URL-путь (начинается с `/`), по которому отдается
-  файл или каталог;
-- `fsPath` - путь файловой системы к файлу или каталогу.
+- `urlPath: string` абсолютный URL-путь (начинается с `/`), по которому
+  отдается файл или каталог;
+- `fsPath: string` путь файловой системы к файлу или каталогу.
 
-Относительный `fsPath` разрешается относительно опции `staticBaseDir`
+*i. Относительный `fsPath` разрешается относительно опции `staticBaseDir`
 (абсолютный путь к базовому каталогу). Если `staticBaseDir` не задан,
 `fsPath` должен быть абсолютным. Например, при
 `staticBaseDir: import.meta.dirname` путь `swagger/index.html` указывает
-на `swagger/index.html` в корне проекта.
+на `swagger/index.html` в корне проекта.*
 
 `defineStaticRoute` проверяет, что `urlPath` начинается с `/`, а `fsPath`
 указывает на существующий файл или каталог. Метод возвращает `this`.
@@ -773,29 +1042,36 @@ OpenAPI и хуки к статическим маршрутам не приме
 
 ## Опции приложения
 
-Конструктор `Application` поддерживает следующие варианты вызова:
+Варианты вызова конструктора `Application`.
 
-```js
-new Application();
-new Application(options);
-new Application(container);
-new Application(container, options);
+Сигнатура:
+
+```ts
+constructor(container: ServiceContainer, options?: ApplicationOptions);
+constructor(options?: ApplicationOptions);
 ```
 
 `container` - экземпляр `ServiceContainer` из `@e22m4u/js-service`
-(реэкспортируется пакетом). Если контейнер не передан, приложение создаёт
-собственный; если передан - использует его, регистрируя в нём себя под
+(реэкспортируется пакетом). Если контейнер не передан, приложение создает
+собственный; если передан - использует его, регистрируя в нем себя под
 классом `Application`.
 
-Объект `options` необязателен и поддерживает поля:
+**Параметры**
 
-- `basePath` - префикс маршрутов ресурсов;
-- `staticBaseDir` - абсолютный путь базового каталога для статических маршрутов;
-- `openApi` - документ OpenAPI: `true` или объект с полями документа
-  (`info`, `components`, `security`, `servers` и т.д.) и служебным `path`;
-- `preHandler` и `postHandler` - глобальные хуки;
-- `autoload` - путь к каталогу или объект с явными путями
+- `basePath: string` префикс маршрутов ресурсов;
+- `staticBaseDir: string` абсолютный путь базового каталога статических
+  маршрутов;
+- `openApi: boolean | object` документ OpenAPI: `true` или объект с полями
+  документа (`info`, `components`, `security`, `servers` и т.д.) и
+  служебным `path`;
+- `preHandler: OperationHook | OperationHook[]` глобальный хук
+  (см. [Хуки](#хуки));
+- `postHandler: OperationHook | OperationHook[]` глобальный хук
+  (см. [Хуки](#хуки));
+- `autoload: string | object` путь к каталогу или объект с явными путями
   (`boot`, `datasources`, `models`, `resources`, `routes`).
+
+**Пример**
 
 ```js
 new Application({
@@ -816,55 +1092,539 @@ new Application({
 });
 ```
 
-Методы экземпляра:
+`Application` наследует `Service` и хранит сервисы в сервис-контейнере.
+Сам `Application` зарегистрирован в контейнере под собственным классом.
+Контейнер приложения доступен как `app.container`, а в обработчиках - как
+`ctx.container` (см. [Контекст запроса](#контекст-запроса)). Методы
+работы с сервисами описаны в справочнике начиная с
+[Метод getService](#метод-getservice).
 
-- `defineDatasource(definition)` - объявляет источник данных;
-- `defineModel(definition)` - объявляет модель;
-- `defineResource(definition)` - объявляет ресурс;
-- `defineRoute(definition)` - объявляет пользовательский маршрут;
-- `defineStaticRoute(definition)` - объявляет статический маршрут;
-- `addHook(type, hook)` - добавляет глобальный или lifecycle-хук;
-- `build()` - собирает приложение;
-- `getRepository(modelName)` - возвращает репозиторий модели;
-- `handleRequest(req, res)` - обрабатывает HTTP-запрос.
+*i. Реестры `ModelMetaRegistry`, `ResourceRegistry` и
+`ApplicationHookRegistry` также являются сервисами: их можно заранее
+зарегистрировать в переданном контейнере, чтобы приложение использовало
+пользовательские экземпляры.*
 
-`Application` наследует `Service` и использует собственный или переданный
-`ServiceContainer`: `app.container`, `app.getService(ctor, ...args)`,
-`app.getRegisteredService(ctor, ...args)`, `app.hasService(ctor)`,
-`app.addService(ctor, ...args)`, `app.useService(ctor, ...args)` и
-`app.setService(ctor, instance)`. Сервисы доступны в обработчиках через
-`ctx.container`, а сам `app` зарегистрирован под классом `Application`.
-Реестры `ModelMetaRegistry`, `ResourceRegistry` и `ApplicationHookRegistry`
-также являются сервисами: их можно заранее зарегистрировать в переданном
-контейнере, чтобы приложение использовало пользовательские экземпляры.
+## Справочник API
+
+Пакет экспортирует:
+
+- `Application` - класс приложения
+  (см. [Опции приложения](#опции-приложения));
+- `operations` - встроенные обработчики операций ресурса;
+- `ApplicationHookType`, `ApplicationHookRegistry` - lifecycle-хуки
+  приложения;
+- `ModelMetaRegistry`, `ResourceRegistry` - реестры метаданных моделей и
+  ресурсов;
+- `NotFoundError` - ошибка со статусом `404`;
+- `FILTER_CLAUSE_MODEL_NAME`, `WHERE_CLAUSE_MODEL_NAME` - имена встроенных
+  data-only моделей `filterClause` и `whereClause`;
+- `DataType`, `RelationType`, `Repository`, `InvalidArgumentError` -
+  реэкспорт из
+  [@e22m4u/js-repository](https://www.npmjs.com/package/@e22m4u/js-repository);
+- `RouterHookType` - реэкспорт из
+  [@e22m4u/js-trie-router](https://www.npmjs.com/package/@e22m4u/js-trie-router);
+- `Service`, `ServiceContainer` - реэкспорт из
+  [@e22m4u/js-service](https://www.npmjs.com/package/@e22m4u/js-service).
+
+### Метод defineDatasource
+
+Объявляет источник данных (см. [Источник данных](#источник-данных)).
+
+Сигнатура:
+
+```ts
+defineDatasource(datasourceDef: DatasourceDefinition): this;
+```
+
+**Параметры**
+
+- `datasourceDef: DatasourceDefinition` определение источника данных.
+
+**Пример**
+
+```js
+app.defineDatasource({
+  name: 'db',
+  adapter: 'memory',
+});
+```
+
+### Метод defineModel
+
+Объявляет модель (см. [Модель](#модель)).
+
+Сигнатура:
+
+```ts
+defineModel(modelDefinition: ModelDefinition): this;
+```
+
+**Параметры**
+
+- `modelDefinition: ModelDefinition` определение модели с опциями
+  `hidden` и `readOnly`.
+
+**Пример**
+
+```js
+app.defineModel({
+  name: 'user',
+  datasource: 'db',
+  properties: {
+    name: {type: DataType.STRING, required: true},
+  },
+});
+```
+
+### Метод defineResource
+
+Объявляет ресурс (см. [Ресурс](#ресурс)).
+
+Сигнатура:
+
+```ts
+defineResource(resourceDefinition: ResourceDefinition): this;
+```
+
+**Параметры**
+
+- `resourceDefinition: ResourceDefinition` определение ресурса.
+
+**Пример**
+
+```js
+app.defineResource({
+  model: 'user',
+});
+```
+
+### Метод defineRoute
+
+Объявляет пользовательский маршрут (см. [Маршрут](#маршрут)).
+
+Сигнатура:
+
+```ts
+defineRoute(routeDefinition: RouteDeclaration): this;
+```
+
+**Параметры**
+
+- `routeDefinition: RouteDeclaration` определение маршрута.
+
+**Пример**
+
+```js
+app.defineRoute({
+  method: 'GET',
+  path: '/',
+  handler: () => 'Hello World!',
+});
+```
+
+### Метод defineStaticRoute
+
+Объявляет статический маршрут
+(см. [Статический маршрут](#статический-маршрут)).
+
+Сигнатура:
+
+```ts
+defineStaticRoute(staticRouteDefinition: StaticRouteDefinition): this;
+```
+
+**Параметры**
+
+- `staticRouteDefinition: StaticRouteDefinition` определение статического
+  маршрута.
+
+**Пример**
+
+```js
+app.defineStaticRoute({
+  urlPath: '/docs',
+  fsPath: 'swagger/index.html',
+});
+```
+
+### Метод addHook
+
+Добавляет глобальный HTTP-хук или lifecycle-хук приложения
+(см. [Хуки](#хуки)).
+
+Сигнатура:
+
+```ts
+addHook(type: RouterHookType, hook: RouterHook): this;
+addHook(type: ApplicationHookType, hook: ApplicationHook): this;
+```
+
+**Параметры**
+
+- `type: RouterHookType | ApplicationHookType` тип хука;
+- `hook: Function` функция-обработчик.
+
+**Пример**
+
+```js
+import {
+  ApplicationHookType,
+  RouterHookType,
+} from '@e22m4u/js-backend';
+
+app.addHook(RouterHookType.POST_HANDLER, (ctx, data) => data);
+app.addHook(ApplicationHookType.AFTER_BUILD, async builtApp => {
+  await builtApp.getRepository('user').create({name: 'admin'});
+});
+```
+
+### Метод build
+
+Загружает каталоги `autoload`, проверяет декларации, строит маршруты и
+выполняет lifecycle-хуки.
+
+Сигнатура:
+
+```ts
+build(): Promise<this>;
+```
+
+### Метод getRepository
+
+Возвращает репозиторий модели (см. [Репозиторий](#репозиторий)).
+
+Сигнатура:
+
+```ts
+getRepository(modelName: string): Repository;
+```
+
+**Параметры**
+
+- `modelName: string` имя модели.
+
+### Метод handleRequest
+
+Обрабатывает HTTP-запрос и записывает ответ. Метод передается в
+`http.createServer`.
+
+Сигнатура:
+
+```ts
+handleRequest(
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void>;
+```
+
+**Пример**
+
+```js
+const server = http.createServer(app.handleRequest);
+```
+
+### Метод getService
+
+Возвращает экземпляр сервиса: существующий или созданный при вызове.
+Экземпляр создается при первом обращении, а переданные аргументы
+приводят к созданию нового экземпляра.
+
+Сигнатура:
+
+```ts
+getService<T extends object>(ctor: Constructor<T>, ...args: any[]): T;
+```
+
+**Параметры**
+
+- `ctor: Constructor<T>` класс сервиса;
+- `args: any[]` аргументы конструктора при создании экземпляра.
+
+**Пример**
+
+```js
+class CacheService {}
+
+const metaRegistry = app.getService(ModelMetaRegistry);
+const cache = app.getService(CacheService);
+const sameCache = app.getService(CacheService); // тот же экземпляр
+```
+
+*i. Метод унаследован от `Service` пакета
+[@e22m4u/js-service](https://www.npmjs.com/package/@e22m4u/js-service), как
+и остальные методы работы с сервисами. Классы, наследующие `Service`,
+получают сервис-контейнер первым аргументом конструктора. Контейнер
+`ServiceContainer` предоставляет те же методы без суффикса `Service`:
+`get`, `getRegistered`, `has`, `add`, `use`, `set`.*
+
+### Метод getRegisteredService
+
+Возвращает экземпляр сервиса так же, как
+[getService](#метод-getservice), но только для конструктора,
+зарегистрированного в контейнере. Для незарегистрированного конструктора
+выбрасывает ошибку.
+
+Сигнатура:
+
+```ts
+getRegisteredService<T extends object>(ctor: Constructor<T>, ...args: any[]): T;
+```
+
+**Параметры**
+
+- `ctor: Constructor<T>` класс сервиса;
+- `args: any[]` аргументы конструктора при создании экземпляра.
+
+**Пример**
+
+```js
+class CacheService {}
+
+app.addService(CacheService);
+const cache = app.getRegisteredService(CacheService);
+```
+
+### Метод hasService
+
+Проверяет наличие сервиса в контейнере: зарегистрированного конструктора
+или созданного экземпляра.
+
+Сигнатура:
+
+```ts
+hasService<T extends object>(ctor: Constructor<T>): boolean;
+```
+
+**Параметры**
+
+- `ctor: Constructor<T>` класс сервиса.
+
+**Пример**
+
+```js
+class CacheService {}
+
+app.addService(CacheService);
+console.log(app.hasService(CacheService)); // true
+console.log(app.hasService(class OtherService {})); // false
+```
+
+### Метод addService
+
+Регистрирует конструктор сервиса в контейнере без создания экземпляра.
+Экземпляр создается при первом обращении через
+[getService](#метод-getservice). Возвращает `this`.
+
+Сигнатура:
+
+```ts
+addService<T extends object>(ctor: Constructor<T>, ...args: any[]): this;
+```
+
+**Параметры**
+
+- `ctor: Constructor<T>` класс сервиса;
+- `args: any[]` аргументы конструктора, передаваемые при создании
+  экземпляра.
+
+**Пример**
+
+```js
+class CacheService {
+  constructor(ttl) {
+    this.ttl = ttl;
+  }
+}
+
+app.addService(CacheService, 60000);
+
+// экземпляр создается при обращении
+const cache = app.getService(CacheService);
+console.log(cache.ttl); // 60000
+```
+
+### Метод useService
+
+Регистрирует конструктор сервиса и создает экземпляр сразу. Возвращает
+`this`.
+
+Сигнатура:
+
+```ts
+useService<T extends object>(ctor: Constructor<T>, ...args: any[]): this;
+```
+
+**Параметры**
+
+- `ctor: Constructor<T>` класс сервиса;
+- `args: any[]` аргументы конструктора при создании экземпляра.
+
+**Пример**
+
+```js
+class CacheService {}
+
+app.useService(CacheService); // экземпляр создан сразу
+const cache = app.getService(CacheService);
+```
+
+### Метод setService
+
+Связывает конструктор сервиса с готовым экземпляром. Возвращает `this`.
+
+Сигнатура:
+
+```ts
+setService<T extends object>(ctor: Constructor<T>, service: T): this;
+```
+
+**Параметры**
+
+- `ctor: Constructor<T>` класс сервиса;
+- `service: T` готовый экземпляр сервиса.
+
+**Пример**
+
+```js
+class CacheService {}
+
+const cache = new CacheService();
+app.setService(CacheService, cache);
+
+console.log(app.getService(CacheService) === cache); // true
+```
+
+*i. Метод позволяет подменить сервис приложения, например в тестах.*
 
 ## OpenAPI
 
-OpenAPI документ отключен по умолчанию. Включение выполняется опцией
+OpenAPI-документ отключен по умолчанию. Включение выполняется опцией
 `openApi: true` или объектом с корневыми полями OpenAPI (`info`,
-`components`, `security`, `servers` и т.д.) и служебным `path`. Поле
-`path` задаёт адрес документа и в сам документ не попадает; остальные
-поля объединяются с базовым OpenAPI-документом (например, можно
-объявить `components.securitySchemes`). Документ формируется в формате
-3.1.2 по маршрутам ресурсов.
+`components`, `security`, `servers` и т.д.) и служебным `path`.
+
+Поле `path` задает адрес документа и в сам документ не попадает; остальные
+поля объединяются с базовым OpenAPI-документом (например, можно объявить
+`components.securitySchemes`). Документ формируется в формате 3.1.2 по
+маршрутам ресурсов.
 
 Путь документа по умолчанию `/openapi.json`, `basePath` к нему не
 применяется. Для каждой модели в `components.schemas` регистрируются
 проекции `user`, `userInput` и `userPartialInput`; встроенные модели
 `filterClause` и `whereClause` также дают свои компоненты. Query-параметры
 `filter` и `where` ссылаются на `filterClauseInput` и `whereClauseInput`.
-Документируются только успешные ответы операций; ошибки `400`, `404` и
-`500` остаются рантайм-поведением и в OpenAPI не описываются.
+
+*i. Документируются только успешные ответы операций; ошибки `400`, `404` и
+`500` остаются рантайм-поведением и в OpenAPI не описываются.*
 
 ## Ошибки
 
-- `NotFoundError` - статус `404`, запись не найдена;
-- ошибки валидации `params`, `query` и `body` - статус `400`;
-- `InvalidArgumentError` - ошибки деклараций, сборки и конфликтов
-  маршрутов;
-- прочие исключения - статус `500`.
+Ответ с ошибкой содержит объект с единственным полем `error`.
 
-## Тестирование
+```json
+{
+  "error": {
+    "message": "Model \"task\" with id 999 was not found."
+  }
+}
+```
+
+Поле `message` присутствует всегда, а свойства `code` и `details`
+добавляются, если они объявлены в исключении. Ответ отправляется с
+заголовком `Content-Type: application/json; charset=utf-8`.
+
+**Ошибка валидации**
+
+```json
+{
+  "error": {
+    "message": "Request body validation failed.",
+    "details": [
+      {
+        "instancePath": "/body",
+        "schemaPath": "taskInput/required",
+        "keyword": "required",
+        "params": {
+          "missingProperty": "title"
+        },
+        "message": "must have required property 'title'"
+      }
+    ]
+  }
+}
+```
+
+**Коды статусов**
+
+| статус | причина |
+|---|---|
+| `400` | ошибки валидации `params`, `query` и `body`, некорректный JSON в теле запроса |
+| `404` | запись не найдена (`NotFoundError`) |
+| `413` | тело запроса превышает лимит |
+| `415` | неподдерживаемый `Content-Type` тела запроса |
+| `500` | прочие исключения обработчика |
+
+*i. Код статуса берется из свойств `statusCode` или `status` исключения,
+а при их отсутствии используется `500`. Обработка ошибок описана в
+документации пакета
+[@e22m4u/js-trie-router](https://www.npmjs.com/package/@e22m4u/js-trie-router).*
+
+*i. `InvalidArgumentError` сообщает об ошибках деклараций, сборки и
+конфликтов маршрутов. Она возникает при регистрации сущностей и в
+`build()`, то есть до обработки запросов.*
+
+## Ограничения
+
+- **Размер тела запроса.**  
+  Тело запроса ограничено 512 КБ, при превышении возвращается статус
+  `413`. Опции маршрутизатора, включая `requestBodyBytesLimit`, через
+  опции `Application` не передаются.
+
+- **Уникальность свойства.**  
+  Нарушение опции `unique` возвращает статус `500`, а не `409`.
+
+- **Фильтрация в query.**  
+  Параметры `filter` и `where` передаются JSON-строкой и не разбиваются
+  на отдельные query-параметры.
+
+- **Проекции модели.**  
+  Опции `hidden` и `readOnly` объявляются только на уровне модели и не
+  задаются для отдельного свойства.
+
+- **Пользовательские маршруты.**  
+  Маршруты, объявленные методом `defineRoute`, не входят в
+  OpenAPI-документ, а `basePath`, поля `returns`, `status` и `description`
+  к ним не применяются.
+
+- **Статические маршруты.**  
+  Поддерживаются методы `GET` и `HEAD`; префикс `basePath`, OpenAPI и
+  хуки не применяются.
+
+- **Описание ошибок в OpenAPI.**  
+  Документируются только успешные ответы операций, поэтому схемы ошибок
+  `400`, `404` и `500` клиентам не передаются.
+
+- **Объявление после сборки.**  
+  Методы `define*` и регистрация lifecycle-хуков после `build()`
+  выбрасывают `InvalidArgumentError`.
+
+## Отладка
+
+Установка переменной `DEBUG` включает вывод логов.
+
+```bash
+DEBUG=jsTrieRouter* node index.js
+```
+
+*i. Собственное пространство имен у пакета отсутствует. Сообщения
+маршрутизатора выводятся под пространством `jsTrieRouter`, статического
+маршрутизатора - под `jsHttpStaticRouter`. Пространства пакетов
+[@e22m4u/js-trie-router](https://www.npmjs.com/package/@e22m4u/js-trie-router)
+и
+[@e22m4u/js-http-static-router](https://www.npmjs.com/package/@e22m4u/js-http-static-router)
+перечисляются через запятую, например
+`DEBUG=jsTrieRouter*,jsHttpStaticRouter*`.*
+
+## Тесты
 
 ```bash
 npm run test

@@ -1,12 +1,13 @@
 export {Application} from './application.js';
+export {operations} from './operations/index.js';
+export {ResourceRegistry} from './resource-registry.js';
+export {NotFoundError} from './errors/not-found-error.js';
+export {ModelMetaRegistry} from './model-meta-registry.js';
+
 export {
   ApplicationHookType,
   ApplicationHookRegistry,
 } from './application-hook-registry.js';
-export {operations} from './operations/index.js';
-export {NotFoundError} from './errors/not-found-error.js';
-export {ModelMetaRegistry} from './model-meta-registry.js';
-export {ResourceRegistry} from './resource-registry.js';
 
 export {
   FILTER_CLAUSE_MODEL_NAME,

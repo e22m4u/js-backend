@@ -107,14 +107,6 @@ var filterClauseModel = {
 // src/models/index.js
 var builtInModels = [filterClauseModel, whereClauseModel];
 
-// src/utils/is-plain-object.js
-function isPlainObject(value) {
-  return Boolean(
-    value && typeof value === "object" && !Array.isArray(value) && value !== null
-  );
-}
-__name(isPlainObject, "isPlainObject");
-
 // src/resource-registry.js
 var import_js_service = require("@e22m4u/js-service");
 var ResourceRegistry = class extends import_js_service.Service {
@@ -191,6 +183,14 @@ var ResourceRegistry = class extends import_js_service.Service {
   }
 };
 
+// src/utils/is-plain-object.js
+function isPlainObject(value) {
+  return Boolean(
+    value && typeof value === "object" && !Array.isArray(value) && value !== null
+  );
+}
+__name(isPlainObject, "isPlainObject");
+
 // src/schema-generator.js
 var import_js_repository2 = require("@e22m4u/js-repository");
 var import_js_repository_json_schema = require("@e22m4u/js-repository-json-schema");
@@ -247,108 +247,12 @@ var ResourceSchemaGenerator = class extends import_js_repository_json_schema.Jso
   }
 };
 
-// src/application-hook-registry.js
-var import_js_service2 = require("@e22m4u/js-service");
-var import_js_repository3 = require("@e22m4u/js-repository");
-var ApplicationHookType = {
-  AFTER_BUILD: "afterBuild"
-};
-var APPLICATION_HOOK_TYPES = Object.values(ApplicationHookType);
-var ApplicationHookRegistry = class extends import_js_service2.Service {
-  static {
-    __name(this, "ApplicationHookRegistry");
-  }
-  /**
-   * Hooks.
-   *
-   * @type {Map<string, Function[]>}
-   * @private
-   */
-  _hooks = /* @__PURE__ */ new Map();
-  /**
-   * Add hook.
-   *
-   * @param {string} type
-   * @param {Function} hook
-   * @returns {this}
-   */
-  addHook(type, hook) {
-    this._assertSupportedType(type);
-    if (!hook || typeof hook !== "function") {
-      throw new import_js_repository3.InvalidArgumentError(
-        "Application hook %v must be a Function, but %v was given.",
-        type,
-        hook
-      );
-    }
-    const hooks = this._hooks.get(type) || [];
-    hooks.push(hook);
-    this._hooks.set(type, hooks);
-    return this;
-  }
-  /**
-   * Has hook.
-   *
-   * @param {string} type
-   * @param {Function} hook
-   * @returns {boolean}
-   */
-  hasHook(type, hook) {
-    this._assertSupportedType(type);
-    if (!hook || typeof hook !== "function") {
-      throw new import_js_repository3.InvalidArgumentError(
-        "Application hook %v must be a Function, but %v was given.",
-        type,
-        hook
-      );
-    }
-    const hooks = this._hooks.get(type) || [];
-    return hooks.indexOf(hook) > -1;
-  }
-  /**
-   * Get hooks.
-   *
-   * @param {string} type
-   * @returns {Function[]}
-   */
-  getHooks(type) {
-    this._assertSupportedType(type);
-    return this._hooks.get(type) || [];
-  }
-  /**
-   * Invoke hooks sequentially.
-   *
-   * @param {string} type
-   * @param {...*} args
-   * @returns {Promise<void>}
-   */
-  async invokeHooks(type, ...args) {
-    const hooks = this.getHooks(type).slice();
-    for (const hook of hooks) {
-      await hook(...args);
-    }
-  }
-  /**
-   * Assert that the hook type is supported.
-   *
-   * @param {*} type
-   * @private
-   */
-  _assertSupportedType(type) {
-    if (!type || typeof type !== "string") {
-      throw new import_js_repository3.InvalidArgumentError(
-        "Hook type is required, but %v was given.",
-        type
-      );
-    }
-    if (!APPLICATION_HOOK_TYPES.includes(type)) {
-      throw new import_js_repository3.InvalidArgumentError("Hook type %v is not supported.", type);
-    }
-  }
-};
+// src/application.js
+var import_js_http_static_router = require("@e22m4u/js-http-static-router");
+var import_js_service4 = require("@e22m4u/js-service");
 
 // src/utils/build-empty-example.js
-var import_js_repository4 = require("@e22m4u/js-repository");
+var import_js_repository3 = require("@e22m4u/js-repository");
 function buildEmptyExampleValue(schema, resolveRef, seenRefs) {
   if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
     return "";
@@ -366,10 +270,10 @@ function buildEmptyExampleValue(schema, resolveRef, seenRefs) {
     return buildEmptyExampleValue(resolved, resolveRef, nextSeenRefs);
   }
   if (Array.isArray(schema.examples) && schema.examples.length > 0) {
-    return (0, import_js_repository4.cloneDeep)(schema.examples[0]);
+    return (0, import_js_repository3.cloneDeep)(schema.examples[0]);
   }
   if (schema.default !== void 0) {
-    return (0, import_js_repository4.cloneDeep)(schema.default);
+    return (0, import_js_repository3.cloneDeep)(schema.default);
   }
   const type = Array.isArray(schema.type) ? schema.type[0] : schema.type;
   if (type === "array" || !type && schema.items) {
@@ -432,7 +336,7 @@ __name(buildEmptyExample, "buildEmptyExample");
 var import_node_path = __toESM(require("node:path"), 1);
 var import_promises = __toESM(require("node:fs/promises"), 1);
 var import_js_autoload = require("@e22m4u/js-autoload");
-var import_js_repository5 = require("@e22m4u/js-repository");
+var import_js_repository4 = require("@e22m4u/js-repository");
 var AUTOLOAD_SUBDIRS = [
   "boot",
   "datasources",
@@ -446,7 +350,7 @@ function validateAutoloadOption(value) {
   }
   if (typeof value === "string") {
     if (!value) {
-      throw new import_js_repository5.InvalidArgumentError(
+      throw new import_js_repository4.InvalidArgumentError(
         'Option "autoload" must be a non-empty String or an Object, but %v was given.',
         value
       );
@@ -454,14 +358,14 @@ function validateAutoloadOption(value) {
     return;
   }
   if (!value || typeof value !== "object" || Array.isArray(value) || value instanceof String) {
-    throw new import_js_repository5.InvalidArgumentError(
+    throw new import_js_repository4.InvalidArgumentError(
       'Option "autoload" must be a non-empty String or an Object, but %v was given.',
       value
     );
   }
   for (const [key, dirPath] of Object.entries(value)) {
     if (!AUTOLOAD_SUBDIRS.includes(key)) {
-      throw new import_js_repository5.InvalidArgumentError(
+      throw new import_js_repository4.InvalidArgumentError(
         'Option "autoload" has an unknown key %v.',
         key
       );
@@ -470,7 +374,7 @@ function validateAutoloadOption(value) {
       continue;
     }
     if (!dirPath || typeof dirPath !== "string") {
-      throw new import_js_repository5.InvalidArgumentError(
+      throw new import_js_repository4.InvalidArgumentError(
         "Option %v must be a non-empty String, but %v was given.",
         `autoload.${key}`,
         dirPath
@@ -486,7 +390,7 @@ async function checkDirectory(dirPath, optionLabel) {
   } catch (error) {
     if (error && error.code === "ENOENT") {
       if (optionLabel) {
-        throw new import_js_repository5.InvalidArgumentError(
+        throw new import_js_repository4.InvalidArgumentError(
           "Option %v must be an existing directory, but %v was given.",
           optionLabel,
           dirPath
@@ -498,7 +402,7 @@ async function checkDirectory(dirPath, optionLabel) {
   }
   if (!stat.isDirectory()) {
     if (optionLabel) {
-      throw new import_js_repository5.InvalidArgumentError(
+      throw new import_js_repository4.InvalidArgumentError(
         "Option %v must be a directory, but %v was given.",
         optionLabel,
         dirPath
@@ -567,7 +471,7 @@ function buildQueryParameter(name, schema, required = false) {
 __name(buildQueryParameter, "buildQueryParameter");
 
 // src/operations/find.js
-var import_js_repository7 = require("@e22m4u/js-repository");
+var import_js_repository6 = require("@e22m4u/js-repository");
 
 // src/errors/not-found-error.js
 var NotFoundError = class extends Error {
@@ -587,11 +491,11 @@ var NotFoundError = class extends Error {
 };
 
 // src/operations/context-helpers.js
-var import_js_repository6 = require("@e22m4u/js-repository");
+var import_js_repository5 = require("@e22m4u/js-repository");
 function getModelNameFromContext(ctx) {
   const modelName = ctx?.meta?.resource?.model;
   if (!modelName || typeof modelName !== "string") {
-    throw new import_js_repository6.InvalidArgumentError(
+    throw new import_js_repository5.InvalidArgumentError(
       "Built-in operation requires the route meta.resource.model."
     );
   }
@@ -599,7 +503,7 @@ function getModelNameFromContext(ctx) {
 }
 __name(getModelNameFromContext, "getModelNameFromContext");
 function getRepositoryFromContext(ctx, modelName) {
-  return ctx.container.get(import_js_repository6.DatabaseSchema).getRepository(modelName);
+  return ctx.container.get(import_js_repository5.DatabaseSchema).getRepository(modelName);
 }
 __name(getRepositoryFromContext, "getRepositoryFromContext");
 function getFilterFromContext(ctx) {
@@ -619,7 +523,7 @@ function getWhereFromContext(ctx) {
 }
 __name(getWhereFromContext, "getWhereFromContext");
 function mapNotFoundError(error, modelName, id) {
-  if (error instanceof import_js_repository6.InvalidArgumentError && /does not exist|not found/i.test(error.message)) {
+  if (error instanceof import_js_repository5.InvalidArgumentError && /does not exist|not found/i.test(error.message)) {
     return new NotFoundError(
       `Model "${modelName}" with id ${JSON.stringify(id)} was not found.`
     );
@@ -641,7 +545,7 @@ function findOperation(modelInfo) {
     path: "/",
     query: {
       filter: {
-        type: import_js_repository7.DataType.OBJECT,
+        type: import_js_repository6.DataType.OBJECT,
         model: FILTER_CLAUSE_MODEL_NAME
       }
     },
@@ -652,7 +556,7 @@ function findOperation(modelInfo) {
 __name(findOperation, "findOperation");
 
 // src/operations/count.js
-var import_js_repository8 = require("@e22m4u/js-repository");
+var import_js_repository7 = require("@e22m4u/js-repository");
 async function count(ctx) {
   const modelName = getModelNameFromContext(ctx);
   const repository = getRepositoryFromContext(ctx, modelName);
@@ -666,13 +570,13 @@ function countOperation() {
     path: "/count",
     query: {
       where: {
-        type: import_js_repository8.DataType.OBJECT,
+        type: import_js_repository7.DataType.OBJECT,
         model: WHERE_CLAUSE_MODEL_NAME
       }
     },
     returns: {
       count: {
-        type: import_js_repository8.DataType.NUMBER,
+        type: import_js_repository7.DataType.NUMBER,
         required: true,
         "x-js-type": "integer"
       }
@@ -683,7 +587,7 @@ function countOperation() {
 __name(countOperation, "countOperation");
 
 // src/operations/create.js
-var import_js_repository9 = require("@e22m4u/js-repository");
+var import_js_repository8 = require("@e22m4u/js-repository");
 async function create(ctx) {
   const modelName = getModelNameFromContext(ctx);
   const repository = getRepositoryFromContext(ctx, modelName);
@@ -697,7 +601,7 @@ function createOperation(modelInfo) {
     status: 201,
     query: {
       filter: {
-        type: import_js_repository9.DataType.OBJECT,
+        type: import_js_repository8.DataType.OBJECT,
         model: FILTER_CLAUSE_MODEL_NAME
       }
     },
@@ -709,7 +613,7 @@ function createOperation(modelInfo) {
 __name(createOperation, "createOperation");
 
 // src/operations/find-by-id.js
-var import_js_repository10 = require("@e22m4u/js-repository");
+var import_js_repository9 = require("@e22m4u/js-repository");
 async function findById(ctx) {
   const modelName = getModelNameFromContext(ctx);
   const repository = getRepositoryFromContext(ctx, modelName);
@@ -730,7 +634,7 @@ function findByIdOperation(modelInfo) {
     },
     query: {
       filter: {
-        type: import_js_repository10.DataType.OBJECT,
+        type: import_js_repository9.DataType.OBJECT,
         model: FILTER_CLAUSE_MODEL_NAME
       }
     },
@@ -741,7 +645,7 @@ function findByIdOperation(modelInfo) {
 __name(findByIdOperation, "findByIdOperation");
 
 // src/operations/patch-by-id.js
-var import_js_repository11 = require("@e22m4u/js-repository");
+var import_js_repository10 = require("@e22m4u/js-repository");
 async function patchById(ctx) {
   const modelName = getModelNameFromContext(ctx);
   const repository = getRepositoryFromContext(ctx, modelName);
@@ -762,7 +666,7 @@ function patchByIdOperation(modelInfo) {
     },
     query: {
       filter: {
-        type: import_js_repository11.DataType.OBJECT,
+        type: import_js_repository10.DataType.OBJECT,
         model: FILTER_CLAUSE_MODEL_NAME
       }
     },
@@ -806,7 +710,7 @@ function deleteByIdOperation(modelInfo) {
 __name(deleteByIdOperation, "deleteByIdOperation");
 
 // src/operations/replace-by-id.js
-var import_js_repository12 = require("@e22m4u/js-repository");
+var import_js_repository11 = require("@e22m4u/js-repository");
 async function replaceById(ctx) {
   const modelName = getModelNameFromContext(ctx);
   const repository = getRepositoryFromContext(ctx, modelName);
@@ -831,7 +735,7 @@ function replaceByIdOperation(modelInfo) {
     },
     query: {
       filter: {
-        type: import_js_repository12.DataType.OBJECT,
+        type: import_js_repository11.DataType.OBJECT,
         model: FILTER_CLAUSE_MODEL_NAME
       }
     },
@@ -853,983 +757,54 @@ var builtInOperations = {
   deleteById: deleteByIdOperation
 };
 
-// src/application-helpers/normalize-option-helpers.js
-var import_js_repository14 = require("@e22m4u/js-repository");
-
-// src/utils/apply-base-path.js
-function normalizePath(path2) {
-  if (!path2) {
-    return "/";
-  }
-  const normalized = path2.replace(/\/+/g, "/");
-  if (normalized.length > 1 && normalized.endsWith("/")) {
-    return normalized.slice(0, -1);
-  }
-  return normalized.startsWith("/") ? normalized : `/${normalized}`;
-}
-__name(normalizePath, "normalizePath");
-function joinPaths(...parts) {
-  const joined = parts.filter((part) => part != null && part !== "").join("/");
-  return normalizePath(joined);
-}
-__name(joinPaths, "joinPaths");
-function applyBasePath(basePath, path2) {
-  if (!basePath) {
-    return normalizePath(path2);
-  }
-  return joinPaths(basePath, path2);
-}
-__name(applyBasePath, "applyBasePath");
-
-// src/utils/validate-path-option.js
-var import_js_repository13 = require("@e22m4u/js-repository");
-function validatePathOption(value, optionName) {
-  if (!value || typeof value !== "string") {
-    throw new import_js_repository13.InvalidArgumentError(
-      "Option %v must be a non-empty String, but %v was given.",
-      optionName,
-      value
-    );
-  }
-  if (!value.startsWith("/")) {
-    throw new import_js_repository13.InvalidArgumentError(
-      'Option %v must start with "/", but %v was given.',
-      optionName,
-      value
-    );
-  }
-  if (value.length > 1 && value.endsWith("/")) {
-    throw new import_js_repository13.InvalidArgumentError(
-      'Option %v must not have a trailing "/", but %v was given.',
-      optionName,
-      value
-    );
-  }
-  if (value.includes("?") || value.includes("#")) {
-    throw new import_js_repository13.InvalidArgumentError(
-      "Option %v must be a path without query or hash, but %v was given.",
-      optionName,
-      value
-    );
-  }
-}
-__name(validatePathOption, "validatePathOption");
-
-// src/application-helpers/normalize-option-helpers.js
-function normalizeBasePathOption(value) {
-  if (value === void 0) {
-    return "";
-  }
-  if (typeof value !== "string") {
-    throw new import_js_repository14.InvalidArgumentError(
-      'Option "basePath" must be a String, but %v was given.',
-      value
-    );
-  }
-  if (!value || value === "/") {
-    return "";
-  }
-  if (!value.startsWith("/")) {
-    throw new import_js_repository14.InvalidArgumentError(
-      'Option "basePath" must start with "/", but %v was given.',
-      value
-    );
-  }
-  if (value.includes("?") || value.includes("#")) {
-    throw new import_js_repository14.InvalidArgumentError(
-      'Option "basePath" must be a path without query or hash, but %v was given.',
-      value
-    );
-  }
-  const normalized = normalizePath(value);
-  return normalized === "/" ? "" : normalized;
-}
-__name(normalizeBasePathOption, "normalizeBasePathOption");
-function normalizeOpenApiOption(value) {
-  if (value === void 0 || value === false) {
-    return { enabled: false, path: "/openapi.json", document: void 0 };
-  }
-  if (value === true) {
-    return { enabled: true, path: "/openapi.json", document: void 0 };
-  }
-  if (!isPlainObject(value)) {
-    throw new import_js_repository14.InvalidArgumentError(
-      'Option "openApi" must be a Boolean or an Object, but %v was given.',
-      value
-    );
-  }
-  const { path: rawDocPath, ...rawDocument } = value;
-  const docPath = rawDocPath === void 0 ? "/openapi.json" : rawDocPath;
-  validatePathOption(docPath, "openApi.path");
-  if (value.info !== void 0 && !isPlainObject(value.info)) {
-    throw new import_js_repository14.InvalidArgumentError(
-      'Option "openApi.info" must be an Object, but %v was given.',
-      value.info
-    );
-  }
-  const document = Object.fromEntries(
-    Object.entries(rawDocument).filter(
-      ([, fieldValue]) => fieldValue !== void 0
-    )
-  );
-  const hasDocumentFields = Object.keys(document).length > 0;
-  return {
-    enabled: true,
-    path: docPath,
-    document: hasDocumentFields ? (0, import_js_repository14.cloneDeep)(document) : void 0
-  };
-}
-__name(normalizeOpenApiOption, "normalizeOpenApiOption");
-function normalizeHooksOption(value, optionName) {
-  if (value === void 0) {
-    return [];
-  }
-  if (typeof value === "function") {
-    return [value];
-  }
-  if (!Array.isArray(value)) {
-    throw new import_js_repository14.InvalidArgumentError(
-      "Option %v must be a Function or an Array of Functions, but %v was given.",
-      optionName,
-      value
-    );
-  }
-  value.forEach((hook, index) => {
-    if (typeof hook !== "function") {
-      throw new import_js_repository14.InvalidArgumentError(
-        "Element %d of the option %v must be a Function, but %v was given.",
-        index,
-        optionName,
-        hook
-      );
-    }
-  });
-  return value.slice();
-}
-__name(normalizeHooksOption, "normalizeHooksOption");
-
-// src/application-helpers/openapi-helpers.js
-var import_node_http = require("node:http");
-var import_js_repository15 = require("@e22m4u/js-repository");
-function convertRefsToOpenApi(node) {
-  if (Array.isArray(node)) {
-    node.forEach(convertRefsToOpenApi);
-    return;
-  }
-  if (!node || typeof node !== "object") {
-    return;
-  }
-  for (const [key, value] of Object.entries(node)) {
-    if (key === "$ref" && typeof value === "string" && !value.startsWith("#")) {
-      node[key] = `#/components/schemas/${value}`;
-    } else {
-      convertRefsToOpenApi(value);
-    }
-  }
-}
-__name(convertRefsToOpenApi, "convertRefsToOpenApi");
-function createOpenApiSchemaCopy(schema) {
-  const copy = (0, import_js_repository15.cloneDeep)(schema);
-  convertRefsToOpenApi(copy);
-  return copy;
-}
-__name(createOpenApiSchemaCopy, "createOpenApiSchemaCopy");
-function applyInlineSchemaExamples(schema, resolveRef) {
-  if (!schema || typeof schema !== "object" || schema.$ref) {
-    return;
-  }
-  if (schema.type === "array" && schema.items) {
-    applyInlineSchemaExamples(schema.items, resolveRef);
-    return;
-  }
-  if (schema.properties) {
-    buildEmptyExample(schema, { resolveRef, propertiesOnly: true });
-  }
-}
-__name(applyInlineSchemaExamples, "applyInlineSchemaExamples");
-function applyOpenApiOperationExamples(openApi, resolveRef) {
-  if (!openApi || typeof openApi !== "object") {
-    return;
-  }
-  if (Array.isArray(openApi.parameters)) {
-    openApi.parameters.forEach((parameter) => {
-      if (parameter.schema) {
-        buildEmptyExample(parameter.schema, { resolveRef });
-      }
-      if (parameter.content && typeof parameter.content === "object") {
-        Object.values(parameter.content).forEach((media) => {
-          if (media && media.schema) {
-            buildEmptyExample(media.schema, { resolveRef });
-          }
-        });
-      }
-    });
-  }
-  if (openApi.requestBody && openApi.requestBody.content && typeof openApi.requestBody.content === "object") {
-    Object.values(openApi.requestBody.content).forEach((media) => {
-      if (media && media.schema) {
-        applyInlineSchemaExamples(media.schema, resolveRef);
-      }
-    });
-  }
-  if (openApi.responses && typeof openApi.responses === "object") {
-    Object.values(openApi.responses).forEach((response) => {
-      if (response && response.content && typeof response.content === "object") {
-        Object.values(response.content).forEach((media) => {
-          if (media && media.schema) {
-            applyInlineSchemaExamples(media.schema, resolveRef);
-          }
-        });
-      }
-    });
-  }
-}
-__name(applyOpenApiOperationExamples, "applyOpenApiOperationExamples");
-function getStatusDescription(statusCode) {
-  return import_node_http.STATUS_CODES[statusCode] || String(statusCode);
-}
-__name(getStatusDescription, "getStatusDescription");
-
-// src/application-helpers/operation-reference-helpers.js
-var import_js_repository16 = require("@e22m4u/js-repository");
-var DATA_TYPE_VALUES = new Set(Object.values(import_js_repository16.DataType));
-function resolveOperationModelReference(reference, context, definitionRegistry, declarationLabel) {
-  if (typeof reference !== "string" || !reference) {
-    return void 0;
-  }
-  if (definitionRegistry.hasModel(reference)) {
-    return {
-      model: reference,
-      refName: context === "returns" ? reference : `${reference}Input`
-    };
-  }
-  const partialSuffix = "Partial";
-  if (reference.endsWith(partialSuffix)) {
-    const baseName = reference.slice(0, -partialSuffix.length);
-    if (definitionRegistry.hasModel(baseName)) {
-      if (context === "body") {
-        return { model: baseName, refName: `${baseName}PartialInput` };
-      }
-      throw new import_js_repository16.InvalidArgumentError(
-        "Partial model reference %v is not allowed in %v of the %v.",
-        reference,
-        context,
-        declarationLabel
-      );
-    }
-  }
-  if (DATA_TYPE_VALUES.has(reference)) {
-    return void 0;
-  }
-  throw new import_js_repository16.InvalidArgumentError(
-    "Unknown model reference %v in %v of the %v.",
-    reference,
-    context,
-    declarationLabel
-  );
-}
-__name(resolveOperationModelReference, "resolveOperationModelReference");
-function validateOperationPropertyReferences(propertyMap, context, definitionRegistry, operationLabel) {
-  if (!propertyMap || typeof propertyMap !== "object" || Array.isArray(propertyMap)) {
-    return;
-  }
-  for (const propDef of Object.values(propertyMap)) {
-    if (!propDef || typeof propDef !== "object" || Array.isArray(propDef)) {
-      continue;
-    }
-    if (propDef.model !== void 0) {
-      resolveOperationModelReference(
-        propDef.model,
-        context,
-        definitionRegistry,
-        operationLabel
-      );
-    }
-    if (propDef.itemModel !== void 0) {
-      resolveOperationModelReference(
-        propDef.itemModel,
-        context,
-        definitionRegistry,
-        operationLabel
-      );
-    }
-  }
-}
-__name(validateOperationPropertyReferences, "validateOperationPropertyReferences");
-function validateOperationRootReference(declaration, context, definitionRegistry, operationLabel) {
-  if (declaration === void 0) {
-    return;
-  }
-  if (typeof declaration === "string") {
-    resolveOperationModelReference(
-      declaration,
-      context,
-      definitionRegistry,
-      operationLabel
-    );
-    return;
-  }
-  if (Array.isArray(declaration)) {
-    declaration.forEach((item) => {
-      if (typeof item === "string") {
-        resolveOperationModelReference(
-          item,
-          context,
-          definitionRegistry,
-          operationLabel
-        );
-      } else {
-        validateOperationPropertyReferences(
-          item,
-          context,
-          definitionRegistry,
-          operationLabel
-        );
-      }
-    });
-    return;
-  }
-  validateOperationPropertyReferences(
-    declaration,
-    context,
-    definitionRegistry,
-    operationLabel
-  );
-}
-__name(validateOperationRootReference, "validateOperationRootReference");
-function validateOperationModelReferences(operationDef, operationLabel, definitionRegistry) {
-  if (operationDef.query !== void 0) {
-    validateOperationPropertyReferences(
-      operationDef.query,
-      "query",
-      definitionRegistry,
-      operationLabel
-    );
-  }
-  validateOperationRootReference(
-    operationDef.body,
-    "body",
-    definitionRegistry,
-    operationLabel
-  );
-  validateOperationRootReference(
-    operationDef.returns,
-    "returns",
-    definitionRegistry,
-    operationLabel
-  );
-}
-__name(validateOperationModelReferences, "validateOperationModelReferences");
-
-// src/application-helpers/primary-key-helpers.js
-var import_js_repository17 = require("@e22m4u/js-repository");
-function getPrimaryKeyPropertyName(modelName, modelDef, propsDef, modelUtils) {
-  if (modelDef.datasource) {
-    return modelUtils.getPrimaryKeyAsPropertyName(modelName);
-  }
-  const entry = Object.entries(propsDef).find(
-    ([, propDef]) => propDef && typeof propDef === "object" && propDef.primaryKey
-  );
-  return entry ? entry[0] : void 0;
-}
-__name(getPrimaryKeyPropertyName, "getPrimaryKeyPropertyName");
-function resolvePrimaryKeyDataType(modelName, pkName, propsDef, modelUtils) {
-  if (!pkName) {
-    return import_js_repository17.DataType.ANY;
-  }
-  if (Object.prototype.hasOwnProperty.call(propsDef, pkName)) {
-    return modelUtils.getDataTypeFromPropertyDefinition(propsDef[pkName]);
-  }
-  return modelUtils.getDataTypeByPropertyName(modelName, pkName) || import_js_repository17.DataType.ANY;
-}
-__name(resolvePrimaryKeyDataType, "resolvePrimaryKeyDataType");
-function createPrimaryKeySchema(dataType) {
-  switch (dataType) {
-    case import_js_repository17.DataType.STRING:
-      return { type: "string" };
-    case import_js_repository17.DataType.NUMBER:
-      return { type: "number" };
-    case import_js_repository17.DataType.BOOLEAN:
-      return { type: "boolean" };
-    case import_js_repository17.DataType.ARRAY:
-      return { type: "array" };
-    case import_js_repository17.DataType.OBJECT:
-      return { type: "object" };
-    case import_js_repository17.DataType.ANY:
-      return {};
-    default:
-      return { type: dataType };
-  }
-}
-__name(createPrimaryKeySchema, "createPrimaryKeySchema");
-
-// src/application-helpers/normalize-resource-definition.js
-var import_js_repository25 = require("@e22m4u/js-repository");
-
-// src/utils/pluralize.js
-var singularExceptions = [
-  /access$/i,
-  /address$/i,
-  /alias$/i,
-  /bonus$/i,
-  /boss$/i,
-  /bus$/i,
-  /business$/i,
-  /canvas$/i,
-  /class$/i,
-  /cross$/i,
-  /dress$/i,
-  /focus$/i,
-  /gas$/i,
-  /glass$/i,
-  /kiss$/i,
-  /lens$/i,
-  /loss$/i,
-  /pass$/i,
-  /plus$/i,
-  /process$/i,
-  /status$/i,
-  /success$/i,
-  /virus$/i
-];
-function pluralize(input) {
-  if (!input || typeof input !== "string") {
-    return input;
-  }
-  if (/s$/i.test(input) && !singularExceptions.some((re) => re.test(input))) {
-    return input;
-  }
-  const lastChar = input.slice(-1);
-  const isLastCharUpper = lastChar === lastChar.toUpperCase() && lastChar !== lastChar.toLowerCase();
-  if (/(s|x|z|ch|sh)$/i.test(input)) {
-    return input + (isLastCharUpper ? "ES" : "es");
-  }
-  if (/[^aeiou]y$/i.test(input)) {
-    return input.slice(0, -1) + (isLastCharUpper ? "IES" : "ies");
-  }
-  return input + (isLastCharUpper ? "S" : "s");
-}
-__name(pluralize, "pluralize");
-
-// src/utils/validate-hooks-option.js
-var import_js_repository18 = require("@e22m4u/js-repository");
-function validateHooksOption(value, optionName, declarationLabel) {
-  if (value === void 0) {
-    return;
-  }
-  if (typeof value === "function") {
-    return;
-  }
-  if (!Array.isArray(value)) {
-    throw new import_js_repository18.InvalidArgumentError(
-      "Option %v of the %v must be a Function or an Array, but %v was given.",
-      optionName,
-      declarationLabel,
-      value
-    );
-  }
-  value.forEach((hook, index) => {
-    if (typeof hook !== "function") {
-      throw new import_js_repository18.InvalidArgumentError(
-        "Element %d of the option %v of the %v must be a Function, but %v was given.",
-        index,
-        optionName,
-        declarationLabel,
-        hook
-      );
-    }
-  });
-}
-__name(validateHooksOption, "validateHooksOption");
-
-// src/operation-helpers/validate-operation-declaration.js
-var import_js_repository23 = require("@e22m4u/js-repository");
-
-// src/operation-helpers/extract-path-param-names.js
-var import_js_repository19 = require("@e22m4u/js-repository");
-function extractPathParamNames(path2, declarationLabel) {
-  const names = [];
-  for (const segment of path2.split("/")) {
-    if (!segment.startsWith(":")) {
-      continue;
-    }
-    const name = segment.slice(1);
-    if (!name || !/^[A-Za-z0-9_]+$/.test(name)) {
-      throw new import_js_repository19.InvalidArgumentError(
-        "%v has an invalid path parameter %v.",
-        declarationLabel,
-        segment
-      );
-    }
-    names.push(name);
-  }
-  return names;
-}
-__name(extractPathParamNames, "extractPathParamNames");
-
-// src/operation-helpers/operation-declaration-constants.js
-var OPERATION_HTTP_METHODS = [
-  "GET",
-  "HEAD",
-  "POST",
-  "PUT",
-  "PATCH",
-  "DELETE",
-  "OPTIONS",
-  "TRACE"
-];
-var OPERATION_OPTION_NAMES = [
-  "method",
-  "path",
-  "status",
-  "description",
-  "params",
-  "query",
-  "body",
-  "returns",
-  "preHandler",
-  "postHandler",
-  "handler"
-];
-
-// src/operation-helpers/validate-operation-optional-options.js
-var import_js_repository22 = require("@e22m4u/js-repository");
-
-// src/operation-helpers/validate-property-map.js
-var import_js_repository20 = require("@e22m4u/js-repository");
-function validatePropertyMap(propertyMap, groupName, declarationLabel, container) {
-  const validator = container ? container.get(import_js_repository20.PropertiesDefinitionValidator) : void 0;
-  const storageKeys = ["primaryKey", "columnName", "columnType", "unique"];
-  for (const [propertyName, propertyDef] of Object.entries(propertyMap)) {
-    if (propertyDef && typeof propertyDef === "object") {
-      storageKeys.forEach((storageKey) => {
-        if (storageKey in propertyDef) {
-          throw new import_js_repository20.InvalidArgumentError(
-            "Option %v of the property %v in the %v must not be provided in %v.",
-            storageKey,
-            propertyName,
-            declarationLabel,
-            groupName
-          );
-        }
-      });
-    }
-    if (validator && typeof validator._validateProperty === "function") {
-      validator._validateProperty(declarationLabel, propertyName, propertyDef);
-    }
-    if (groupName === "params") {
-      const propertyType = typeof propertyDef === "string" ? propertyDef : propertyDef?.type;
-      if (propertyType === "object" || propertyDef?.model || propertyDef?.itemModel || propertyDef?.itemType === "object") {
-        throw new import_js_repository20.InvalidArgumentError(
-          'Property %v of the %v in "params" must have a scalar type or an array of scalar types.',
-          propertyName,
-          declarationLabel
-        );
-      }
-    }
-  }
-}
-__name(validatePropertyMap, "validatePropertyMap");
-
-// src/operation-helpers/validate-root-declaration.js
-var import_js_repository21 = require("@e22m4u/js-repository");
-function validateRootDeclaration(value, optionName, declarationLabel) {
-  if (value === void 0) {
-    return;
-  }
-  if (typeof value === "string") {
-    if (!value) {
-      throw new import_js_repository21.InvalidArgumentError(
-        "Option %v of the %v must be a non-empty String, an Object or an Array, but %v was given.",
-        optionName,
-        declarationLabel,
-        value
-      );
-    }
-    return;
-  }
-  if (isPlainObject(value)) {
-    return;
-  }
-  if (Array.isArray(value) && value.length === 1) {
-    const item = value[0];
-    if (typeof item === "string" && item || isPlainObject(item)) {
-      return;
-    }
-  }
-  throw new import_js_repository21.InvalidArgumentError(
-    "Option %v of the %v must be a non-empty String, an Object or an Array with a single item, but %v was given.",
-    optionName,
-    declarationLabel,
-    value
-  );
-}
-__name(validateRootDeclaration, "validateRootDeclaration");
-
-// src/operation-helpers/validate-operation-optional-options.js
-function validateOperationOptionalOptions(operationDef, operationName, declarationLabel, container) {
-  if (operationDef.status !== void 0) {
-    if (!Number.isInteger(operationDef.status) || operationDef.status < 200 || operationDef.status > 299) {
-      throw new import_js_repository22.InvalidArgumentError(
-        'Option "status" of the %v must be an Integer from 200 to 299, but %v was given.',
-        declarationLabel,
-        operationDef.status
-      );
-    }
-    if (operationDef.status === 204 && operationDef.returns !== void 0) {
-      throw new import_js_repository22.InvalidArgumentError(
-        'Operation %v with status 204 must not have "returns".',
-        operationName
-      );
-    }
-  }
-  validateHooksOption(operationDef.preHandler, "preHandler", declarationLabel);
-  validateHooksOption(
-    operationDef.postHandler,
-    "postHandler",
-    declarationLabel
-  );
-  if (operationDef.params !== void 0 && !isPlainObject(operationDef.params)) {
-    throw new import_js_repository22.InvalidArgumentError(
-      'Option "params" of the %v must be an Object, but %v was given.',
-      declarationLabel,
-      operationDef.params
-    );
-  }
-  if (operationDef.query !== void 0 && !isPlainObject(operationDef.query)) {
-    throw new import_js_repository22.InvalidArgumentError(
-      'Option "query" of the %v must be an Object, but %v was given.',
-      declarationLabel,
-      operationDef.query
-    );
-  }
-  if (operationDef.description !== void 0 && typeof operationDef.description !== "string") {
-    throw new import_js_repository22.InvalidArgumentError(
-      'Option "description" of the %v must be a String, but %v was given.',
-      declarationLabel,
-      operationDef.description
-    );
-  }
-  if (operationDef.params !== void 0) {
-    validatePropertyMap(
-      operationDef.params,
-      "params",
-      declarationLabel,
-      container
-    );
-  }
-  if (operationDef.query !== void 0) {
-    validatePropertyMap(
-      operationDef.query,
-      "query",
-      declarationLabel,
-      container
-    );
-  }
-  if (isPlainObject(operationDef.body)) {
-    validatePropertyMap(operationDef.body, "body", declarationLabel, container);
-  }
-  if (isPlainObject(operationDef.returns)) {
-    validatePropertyMap(
-      operationDef.returns,
-      "returns",
-      declarationLabel,
-      container
-    );
-  }
-  validateRootDeclaration(operationDef.body, "body", declarationLabel);
-  validateRootDeclaration(operationDef.returns, "returns", declarationLabel);
-}
-__name(validateOperationOptionalOptions, "validateOperationOptionalOptions");
-
-// src/operation-helpers/validate-operation-declaration.js
-function validateOperationDeclaration(operationName, operationDef, container = void 0) {
-  if (!operationName || typeof operationName !== "string") {
-    throw new import_js_repository23.InvalidArgumentError(
-      "Operation name must be a non-empty String, but %v was given.",
-      operationName
-    );
-  }
-  if (!isPlainObject(operationDef)) {
-    throw new import_js_repository23.InvalidArgumentError(
-      "Operation %v must be an Object, but %v was given.",
-      operationName,
-      operationDef
-    );
-  }
-  const declarationLabel = `operation ${operationName}`;
-  const { method, path: path2 } = operationDef;
-  if (!method || typeof method !== "string") {
-    throw new import_js_repository23.InvalidArgumentError(
-      'Operation %v requires the option "method" to be a non-empty String, but %v was given.',
-      operationName,
-      method
-    );
-  }
-  if (!OPERATION_HTTP_METHODS.includes(method.toUpperCase())) {
-    throw new import_js_repository23.InvalidArgumentError(
-      'Option "method" of the operation %v must be one of HTTP methods: %l, but %v was given.',
-      operationName,
-      OPERATION_HTTP_METHODS,
-      method
-    );
-  }
-  if (path2 === void 0) {
-    throw new import_js_repository23.InvalidArgumentError(
-      'Operation %v requires the option "path".',
-      operationName
-    );
-  }
-  validatePathOption(path2, "path");
-  if (typeof operationDef.handler !== "function") {
-    throw new import_js_repository23.InvalidArgumentError(
-      'Operation %v requires the option "handler" to be a Function, but %v was given.',
-      operationName,
-      operationDef.handler
-    );
-  }
-  validateOperationOptionalOptions(
-    operationDef,
-    operationName,
-    declarationLabel,
-    container
-  );
-  const pathParamNames = extractPathParamNames(path2, declarationLabel);
-  const paramsDef = operationDef.params || {};
-  pathParamNames.forEach((paramName) => {
-    if (!Object.prototype.hasOwnProperty.call(paramsDef, paramName)) {
-      throw new import_js_repository23.InvalidArgumentError(
-        'Operation %v has a path parameter %v that is not declared in "params".',
-        operationName,
-        paramName
-      );
-    }
-  });
-}
-__name(validateOperationDeclaration, "validateOperationDeclaration");
-
-// src/operation-helpers/validate-operation-override-declaration.js
-var import_js_repository24 = require("@e22m4u/js-repository");
-function validateOperationOverrideDeclaration(operationName, overrideDef, container = void 0) {
-  if (!operationName || typeof operationName !== "string") {
-    throw new import_js_repository24.InvalidArgumentError(
-      "Operation name must be a non-empty String, but %v was given.",
-      operationName
-    );
-  }
-  if (!isPlainObject(overrideDef)) {
-    throw new import_js_repository24.InvalidArgumentError(
-      "Override of the operation %v must be an Object, but %v was given.",
-      operationName,
-      overrideDef
-    );
-  }
-  for (const optionName of Object.keys(overrideDef)) {
-    if (!OPERATION_OPTION_NAMES.includes(optionName)) {
-      throw new import_js_repository24.InvalidArgumentError(
-        "Option %v is not supported in the override of the operation %v.",
-        optionName,
-        operationName
-      );
-    }
-  }
-  const declarationLabel = `operation ${operationName}`;
-  const { method, path: path2, handler } = overrideDef;
-  if (method !== void 0) {
-    if (!method || typeof method !== "string") {
-      throw new import_js_repository24.InvalidArgumentError(
-        'Operation %v requires the option "method" to be a non-empty String, but %v was given.',
-        operationName,
-        method
-      );
-    }
-    if (!OPERATION_HTTP_METHODS.includes(method.toUpperCase())) {
-      throw new import_js_repository24.InvalidArgumentError(
-        'Option "method" of the operation %v must be one of HTTP methods: %l, but %v was given.',
-        operationName,
-        OPERATION_HTTP_METHODS,
-        method
-      );
-    }
-  }
-  if (path2 !== void 0) {
-    validatePathOption(path2, "path");
-  }
-  if (handler !== void 0 && typeof handler !== "function") {
-    throw new import_js_repository24.InvalidArgumentError(
-      'Option "handler" of the operation %v must be a Function, but %v was given.',
-      operationName,
-      handler
-    );
-  }
-  validateOperationOptionalOptions(
-    overrideDef,
-    operationName,
-    declarationLabel,
-    container
-  );
-}
-__name(validateOperationOverrideDeclaration, "validateOperationOverrideDeclaration");
-
-// src/application-helpers/normalize-resource-definition.js
-function normalizeResourceDefinition(resourceDefinition, resourceRegistry, container) {
-  if (!isPlainObject(resourceDefinition)) {
-    throw new import_js_repository25.InvalidArgumentError(
-      "Resource definition must be an Object, but %v was given.",
-      resourceDefinition
-    );
-  }
-  const {
-    model: modelDef,
-    path: pathDef,
-    expose,
-    operations: opsDef,
-    overrides: overridesDef,
-    preHandler,
-    postHandler
-  } = resourceDefinition;
-  let modelName;
-  if (modelDef !== void 0) {
-    if (typeof modelDef !== "string" || !modelDef) {
-      throw new import_js_repository25.InvalidArgumentError(
-        'Option "model" of the resource must be a non-empty String, but %v was given.',
-        modelDef
-      );
-    }
-    if (resourceRegistry.hasModelResource(modelDef)) {
-      throw new import_js_repository25.InvalidArgumentError(
-        "Resource for the model %v is already defined.",
-        modelDef
-      );
-    }
-    modelName = modelDef;
-  }
-  let resourcePath = pathDef;
-  if (resourcePath === void 0) {
-    if (modelName === void 0) {
-      throw new import_js_repository25.InvalidArgumentError(
-        'Resource without "model" requires the option "path".'
-      );
-    }
-    resourcePath = `/${pluralize(modelName)}`;
-  }
-  validatePathOption(resourcePath, "path");
-  validateHooksOption(preHandler, "preHandler", "resource");
-  validateHooksOption(postHandler, "postHandler", "resource");
-  if (opsDef !== void 0 && !isPlainObject(opsDef)) {
-    throw new import_js_repository25.InvalidArgumentError(
-      'Option "operations" of the resource must be an Object, but %v was given.',
-      opsDef
-    );
-  }
-  if (overridesDef !== void 0 && !isPlainObject(overridesDef)) {
-    throw new import_js_repository25.InvalidArgumentError(
-      'Option "overrides" of the resource must be an Object, but %v was given.',
-      overridesDef
-    );
-  }
-  if (modelName === void 0) {
-    if (opsDef === void 0) {
-      throw new import_js_repository25.InvalidArgumentError(
-        'Resource without "model" requires the option "operations".'
-      );
-    }
-    if (Object.keys(opsDef).length === 0) {
-      throw new import_js_repository25.InvalidArgumentError(
-        'Option "operations" of the resource without "model" must not be empty.'
-      );
-    }
-  }
-  if (opsDef) {
-    for (const [operationName, operationDef] of Object.entries(opsDef)) {
-      validateOperationDeclaration(operationName, operationDef, container);
-    }
-  }
-  const allowedOperationNames = /* @__PURE__ */ new Set();
-  if (modelName !== void 0) {
-    Object.keys(builtInOperations).forEach((name) => {
-      allowedOperationNames.add(name);
-    });
-  }
-  if (opsDef) {
-    Object.keys(opsDef).forEach((name) => {
-      allowedOperationNames.add(name);
-    });
-  }
-  if (overridesDef) {
-    for (const [operationName, overrideDef] of Object.entries(overridesDef)) {
-      if (!allowedOperationNames.has(operationName)) {
-        throw new import_js_repository25.InvalidArgumentError(
-          "Resource overrides an unknown operation %v.",
-          operationName
-        );
-      }
-      validateOperationOverrideDeclaration(
-        operationName,
-        overrideDef,
-        container
-      );
-    }
-  }
-  if (expose !== void 0) {
-    if (!Array.isArray(expose)) {
-      throw new import_js_repository25.InvalidArgumentError(
-        'Option "expose" of the resource must be an Array, but %v was given.',
-        expose
-      );
-    }
-    expose.forEach((name, index) => {
-      if (!name || typeof name !== "string") {
-        throw new import_js_repository25.InvalidArgumentError(
-          'Element %d of the option "expose" must be a non-empty String, but %v was given.',
-          index,
-          name
-        );
-      }
-      if (!allowedOperationNames.has(name)) {
-        throw new import_js_repository25.InvalidArgumentError(
-          "Resource exposes an unknown operation %v.",
-          name
-        );
-      }
-    });
-  }
-  const resourceDef = { path: resourcePath };
-  if (modelName !== void 0) {
-    resourceDef.model = modelName;
-  }
-  if (expose !== void 0) {
-    resourceDef.expose = (0, import_js_repository25.cloneDeep)(expose);
-  }
-  if (opsDef !== void 0) {
-    resourceDef.operations = (0, import_js_repository25.cloneDeep)(opsDef);
-  }
-  if (overridesDef !== void 0) {
-    resourceDef.overrides = (0, import_js_repository25.cloneDeep)(overridesDef);
-  }
-  if (preHandler !== void 0) {
-    resourceDef.preHandler = (0, import_js_repository25.cloneDeep)(preHandler);
-  }
-  if (postHandler !== void 0) {
-    resourceDef.postHandler = (0, import_js_repository25.cloneDeep)(postHandler);
-  }
-  return resourceDef;
-}
-__name(normalizeResourceDefinition, "normalizeResourceDefinition");
-
 // src/application.js
-var import_js_http_static_router = require("@e22m4u/js-http-static-router");
 var import_js_trie_router_json_schema = require("@e22m4u/js-trie-router-json-schema");
 
+// src/operation-helpers/create-route-hooks.js
+function appendHooks(target, value) {
+  if (value === void 0) {
+    return;
+  }
+  target.push(...[value].flat());
+}
+__name(appendHooks, "appendHooks");
+function createRouteHooks(options) {
+  const {
+    removeReadOnly,
+    stripHidden,
+    preHandlers = [],
+    postHandlers = []
+  } = options;
+  const pre = [];
+  if (removeReadOnly) {
+    pre.push(removeReadOnly);
+  }
+  preHandlers.forEach((value) => appendHooks(pre, value));
+  const post = [];
+  postHandlers.forEach((value) => appendHooks(post, value));
+  if (stripHidden) {
+    post.push(stripHidden);
+  }
+  const hooks = {};
+  if (pre.length > 0) {
+    hooks.preHandler = pre;
+  }
+  if (post.length > 0) {
+    hooks.postHandler = post;
+  }
+  return hooks;
+}
+__name(createRouteHooks, "createRouteHooks");
+
 // src/model-meta-registry.js
-var import_js_service3 = require("@e22m4u/js-service");
-var import_js_repository26 = require("@e22m4u/js-repository");
+var import_js_service2 = require("@e22m4u/js-service");
+var import_js_repository12 = require("@e22m4u/js-repository");
 function normalizePropertyList(modelName, optionName, value) {
   if (value === void 0) {
     return [];
   }
   if (!Array.isArray(value)) {
-    throw new import_js_repository26.InvalidArgumentError(
+    throw new import_js_repository12.InvalidArgumentError(
       "Option %v of the model %v must be an Array, but %v was given.",
       optionName,
       modelName,
@@ -1840,7 +815,7 @@ function normalizePropertyList(modelName, optionName, value) {
   const seen = /* @__PURE__ */ new Set();
   value.forEach((propertyName, index) => {
     if (!propertyName || typeof propertyName !== "string") {
-      throw new import_js_repository26.InvalidArgumentError(
+      throw new import_js_repository12.InvalidArgumentError(
         "Element %d of the option %v of the model %v must be a non-empty String, but %v was given.",
         index,
         optionName,
@@ -1849,7 +824,7 @@ function normalizePropertyList(modelName, optionName, value) {
       );
     }
     if (seen.has(propertyName)) {
-      throw new import_js_repository26.InvalidArgumentError(
+      throw new import_js_repository12.InvalidArgumentError(
         "Option %v of the model %v has a duplicate property %v.",
         optionName,
         modelName,
@@ -1862,7 +837,7 @@ function normalizePropertyList(modelName, optionName, value) {
   return result;
 }
 __name(normalizePropertyList, "normalizePropertyList");
-var ModelMetaRegistry = class extends import_js_service3.Service {
+var ModelMetaRegistry = class extends import_js_service2.Service {
   static {
     __name(this, "ModelMetaRegistry");
   }
@@ -1882,8 +857,8 @@ var ModelMetaRegistry = class extends import_js_service3.Service {
    */
   set(modelName, meta = {}) {
     this._meta.set(modelName, {
-      hidden: (0, import_js_repository26.cloneDeep)(meta.hidden ?? []),
-      readOnly: (0, import_js_repository26.cloneDeep)(meta.readOnly ?? [])
+      hidden: (0, import_js_repository12.cloneDeep)(meta.hidden ?? []),
+      readOnly: (0, import_js_repository12.cloneDeep)(meta.readOnly ?? [])
     });
     return this;
   }
@@ -1912,20 +887,20 @@ var ModelMetaRegistry = class extends import_js_service3.Service {
 };
 
 // src/operation-helpers/process-model-ref-tree.js
-var import_js_repository27 = require("@e22m4u/js-repository");
+var import_js_repository13 = require("@e22m4u/js-repository");
 function createRelationRefTree(relDef, relationName, value, metaRegistry) {
   let targetModel = relDef.model;
   if (!targetModel && relDef.polymorphic) {
-    const discriminator = relDef.discriminator ?? `${(0, import_js_repository27.singularize)(relationName)}Type`;
+    const discriminator = relDef.discriminator ?? `${(0, import_js_repository13.singularize)(relationName)}Type`;
     targetModel = value[discriminator];
   }
   if (typeof targetModel !== "string" || !metaRegistry.has(targetModel)) {
     return void 0;
   }
-  if (relDef.type === import_js_repository27.RelationType.HAS_MANY || relDef.type === import_js_repository27.RelationType.REFERENCES_MANY) {
+  if (relDef.type === import_js_repository13.RelationType.HAS_MANY || relDef.type === import_js_repository13.RelationType.REFERENCES_MANY) {
     return { type: "array", items: { type: "model", model: targetModel } };
   }
-  if (relDef.type === import_js_repository27.RelationType.BELONGS_TO || relDef.type === import_js_repository27.RelationType.HAS_ONE) {
+  if (relDef.type === import_js_repository13.RelationType.BELONGS_TO || relDef.type === import_js_repository13.RelationType.HAS_ONE) {
     return { type: "model", model: targetModel };
   }
   return void 0;
@@ -1960,7 +935,7 @@ function processModelRefTree(value, tree, metaKey, ctx) {
     return value;
   }
   const metaRegistry = ctx.container.get(ModelMetaRegistry);
-  const utils = ctx.container.get(import_js_repository27.ModelDefinitionUtils);
+  const utils = ctx.container.get(import_js_repository13.ModelDefinitionUtils);
   const relationsDef = utils.getRelationsDefinitionInBaseModelHierarchy(
     tree.model
   );
@@ -2043,41 +1018,27 @@ function createStripHiddenHook(returnsTree) {
 }
 __name(createStripHiddenHook, "createStripHiddenHook");
 
-// src/operation-helpers/create-route-hooks.js
-function appendHooks(target, value) {
-  if (value === void 0) {
-    return;
+// src/operation-helpers/extract-path-param-names.js
+var import_js_repository14 = require("@e22m4u/js-repository");
+function extractPathParamNames(path2, declarationLabel) {
+  const names = [];
+  for (const segment of path2.split("/")) {
+    if (!segment.startsWith(":")) {
+      continue;
+    }
+    const name = segment.slice(1);
+    if (!name || !/^[A-Za-z0-9_]+$/.test(name)) {
+      throw new import_js_repository14.InvalidArgumentError(
+        "%v has an invalid path parameter %v.",
+        declarationLabel,
+        segment
+      );
+    }
+    names.push(name);
   }
-  target.push(...[value].flat());
+  return names;
 }
-__name(appendHooks, "appendHooks");
-function createRouteHooks(options) {
-  const {
-    removeReadOnly,
-    stripHidden,
-    preHandlers = [],
-    postHandlers = []
-  } = options;
-  const pre = [];
-  if (removeReadOnly) {
-    pre.push(removeReadOnly);
-  }
-  preHandlers.forEach((value) => appendHooks(pre, value));
-  const post = [];
-  postHandlers.forEach((value) => appendHooks(post, value));
-  if (stripHidden) {
-    post.push(stripHidden);
-  }
-  const hooks = {};
-  if (pre.length > 0) {
-    hooks.preHandler = pre;
-  }
-  if (post.length > 0) {
-    hooks.postHandler = post;
-  }
-  return hooks;
-}
-__name(createRouteHooks, "createRouteHooks");
+__name(extractPathParamNames, "extractPathParamNames");
 
 // src/operation-helpers/wrap-handler-with-status.js
 function wrapHandlerWithStatus(handler, status) {
@@ -2282,24 +1243,171 @@ function compileRootRefTree(declaration, context, resolveReference) {
 }
 __name(compileRootRefTree, "compileRootRefTree");
 
-// src/operation-helpers/create-remove-read-only-hook.js
-function createRemoveReadOnlyHook(bodyTree, queryTree) {
-  if (!bodyTree && !queryTree) {
-    return void 0;
+// src/utils/validate-path-option.js
+var import_js_repository15 = require("@e22m4u/js-repository");
+function validatePathOption(value, optionName) {
+  if (!value || typeof value !== "string") {
+    throw new import_js_repository15.InvalidArgumentError(
+      "Option %v must be a non-empty String, but %v was given.",
+      optionName,
+      value
+    );
   }
-  return /* @__PURE__ */ __name(function removeReadOnly(ctx) {
-    if (bodyTree && ctx.body != null) {
-      ctx.body = processModelRefTree(ctx.body, bodyTree, "readOnly", ctx);
-    }
-    if (queryTree && ctx.query != null) {
-      ctx.query = processModelRefTree(ctx.query, queryTree, "readOnly", ctx);
-    }
-  }, "removeReadOnly");
+  if (!value.startsWith("/")) {
+    throw new import_js_repository15.InvalidArgumentError(
+      'Option %v must start with "/", but %v was given.',
+      optionName,
+      value
+    );
+  }
+  if (value.length > 1 && value.endsWith("/")) {
+    throw new import_js_repository15.InvalidArgumentError(
+      'Option %v must not have a trailing "/", but %v was given.',
+      optionName,
+      value
+    );
+  }
+  if (value.includes("?") || value.includes("#")) {
+    throw new import_js_repository15.InvalidArgumentError(
+      "Option %v must be a path without query or hash, but %v was given.",
+      optionName,
+      value
+    );
+  }
 }
-__name(createRemoveReadOnlyHook, "createRemoveReadOnlyHook");
+__name(validatePathOption, "validatePathOption");
+
+// src/utils/validate-hooks-option.js
+var import_js_repository16 = require("@e22m4u/js-repository");
+function validateHooksOption(value, optionName, declarationLabel) {
+  if (value === void 0) {
+    return;
+  }
+  if (typeof value === "function") {
+    return;
+  }
+  if (!Array.isArray(value)) {
+    throw new import_js_repository16.InvalidArgumentError(
+      "Option %v of the %v must be a Function or an Array, but %v was given.",
+      optionName,
+      declarationLabel,
+      value
+    );
+  }
+  value.forEach((hook, index) => {
+    if (typeof hook !== "function") {
+      throw new import_js_repository16.InvalidArgumentError(
+        "Element %d of the option %v of the %v must be a Function, but %v was given.",
+        index,
+        optionName,
+        declarationLabel,
+        hook
+      );
+    }
+  });
+}
+__name(validateHooksOption, "validateHooksOption");
 
 // src/operation-helpers/validate-route-declaration.js
-var import_js_repository28 = require("@e22m4u/js-repository");
+var import_js_repository19 = require("@e22m4u/js-repository");
+
+// src/operation-helpers/validate-property-map.js
+var import_js_repository17 = require("@e22m4u/js-repository");
+function validatePropertyMap(propertyMap, groupName, declarationLabel, container) {
+  const validator = container ? container.get(import_js_repository17.PropertiesDefinitionValidator) : void 0;
+  const storageKeys = ["primaryKey", "columnName", "columnType", "unique"];
+  for (const [propertyName, propertyDef] of Object.entries(propertyMap)) {
+    if (propertyDef && typeof propertyDef === "object") {
+      storageKeys.forEach((storageKey) => {
+        if (storageKey in propertyDef) {
+          throw new import_js_repository17.InvalidArgumentError(
+            "Option %v of the property %v in the %v must not be provided in %v.",
+            storageKey,
+            propertyName,
+            declarationLabel,
+            groupName
+          );
+        }
+      });
+    }
+    if (validator && typeof validator._validateProperty === "function") {
+      validator._validateProperty(declarationLabel, propertyName, propertyDef);
+    }
+    if (groupName === "params") {
+      const propertyType = typeof propertyDef === "string" ? propertyDef : propertyDef?.type;
+      if (propertyType === "object" || propertyDef?.model || propertyDef?.itemModel || propertyDef?.itemType === "object") {
+        throw new import_js_repository17.InvalidArgumentError(
+          'Property %v of the %v in "params" must have a scalar type or an array of scalar types.',
+          propertyName,
+          declarationLabel
+        );
+      }
+    }
+  }
+}
+__name(validatePropertyMap, "validatePropertyMap");
+
+// src/operation-helpers/validate-root-declaration.js
+var import_js_repository18 = require("@e22m4u/js-repository");
+function validateRootDeclaration(value, optionName, declarationLabel) {
+  if (value === void 0) {
+    return;
+  }
+  if (typeof value === "string") {
+    if (!value) {
+      throw new import_js_repository18.InvalidArgumentError(
+        "Option %v of the %v must be a non-empty String, an Object or an Array, but %v was given.",
+        optionName,
+        declarationLabel,
+        value
+      );
+    }
+    return;
+  }
+  if (isPlainObject(value)) {
+    return;
+  }
+  if (Array.isArray(value) && value.length === 1) {
+    const item = value[0];
+    if (typeof item === "string" && item || isPlainObject(item)) {
+      return;
+    }
+  }
+  throw new import_js_repository18.InvalidArgumentError(
+    "Option %v of the %v must be a non-empty String, an Object or an Array with a single item, but %v was given.",
+    optionName,
+    declarationLabel,
+    value
+  );
+}
+__name(validateRootDeclaration, "validateRootDeclaration");
+
+// src/operation-helpers/operation-declaration-constants.js
+var OPERATION_HTTP_METHODS = [
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS",
+  "TRACE"
+];
+var OPERATION_OPTION_NAMES = [
+  "method",
+  "path",
+  "status",
+  "description",
+  "params",
+  "query",
+  "body",
+  "returns",
+  "preHandler",
+  "postHandler",
+  "handler"
+];
+
+// src/operation-helpers/validate-route-declaration.js
 var ROUTE_OPTION_NAMES = [
   "method",
   "path",
@@ -2312,14 +1420,14 @@ var ROUTE_OPTION_NAMES = [
 ];
 function validateRouteDeclaration(routeDefinition, container = void 0) {
   if (!isPlainObject(routeDefinition)) {
-    throw new import_js_repository28.InvalidArgumentError(
+    throw new import_js_repository19.InvalidArgumentError(
       "Route definition must be an Object, but %v was given.",
       routeDefinition
     );
   }
   for (const optionName of Object.keys(routeDefinition)) {
     if (!ROUTE_OPTION_NAMES.includes(optionName)) {
-      throw new import_js_repository28.InvalidArgumentError(
+      throw new import_js_repository19.InvalidArgumentError(
         "Option %v is not supported in the route definition.",
         optionName
       );
@@ -2327,26 +1435,26 @@ function validateRouteDeclaration(routeDefinition, container = void 0) {
   }
   const { method, path: path2 } = routeDefinition;
   if (!method || typeof method !== "string") {
-    throw new import_js_repository28.InvalidArgumentError(
+    throw new import_js_repository19.InvalidArgumentError(
       'Route requires the option "method" to be a non-empty String, but %v was given.',
       method
     );
   }
   if (!OPERATION_HTTP_METHODS.includes(method.toUpperCase())) {
-    throw new import_js_repository28.InvalidArgumentError(
+    throw new import_js_repository19.InvalidArgumentError(
       'Option "method" of the route must be one of HTTP methods: %l, but %v was given.',
       OPERATION_HTTP_METHODS,
       method
     );
   }
   if (path2 === void 0) {
-    throw new import_js_repository28.InvalidArgumentError('Route requires the option "path".');
+    throw new import_js_repository19.InvalidArgumentError('Route requires the option "path".');
   }
   validatePathOption(path2, "path");
   const routeLabel = `${method.toUpperCase()} ${path2}`;
   const declarationLabel = `route ${routeLabel}`;
   if (typeof routeDefinition.handler !== "function") {
-    throw new import_js_repository28.InvalidArgumentError(
+    throw new import_js_repository19.InvalidArgumentError(
       'Route %v requires the option "handler" to be a Function, but %v was given.',
       routeLabel,
       routeDefinition.handler
@@ -2363,14 +1471,14 @@ function validateRouteDeclaration(routeDefinition, container = void 0) {
     declarationLabel
   );
   if (routeDefinition.params !== void 0 && !isPlainObject(routeDefinition.params)) {
-    throw new import_js_repository28.InvalidArgumentError(
+    throw new import_js_repository19.InvalidArgumentError(
       'Option "params" of the route %v must be an Object, but %v was given.',
       routeLabel,
       routeDefinition.params
     );
   }
   if (routeDefinition.query !== void 0 && !isPlainObject(routeDefinition.query)) {
-    throw new import_js_repository28.InvalidArgumentError(
+    throw new import_js_repository19.InvalidArgumentError(
       'Option "query" of the route %v must be an Object, but %v was given.',
       routeLabel,
       routeDefinition.query
@@ -2405,7 +1513,7 @@ function validateRouteDeclaration(routeDefinition, container = void 0) {
   const paramsDef = routeDefinition.params || {};
   pathParamNames.forEach((paramName) => {
     if (!Object.prototype.hasOwnProperty.call(paramsDef, paramName)) {
-      throw new import_js_repository28.InvalidArgumentError(
+      throw new import_js_repository19.InvalidArgumentError(
         'Route %v has a path parameter %v that is not declared in "params".',
         routeLabel,
         paramName
@@ -2415,8 +1523,902 @@ function validateRouteDeclaration(routeDefinition, container = void 0) {
 }
 __name(validateRouteDeclaration, "validateRouteDeclaration");
 
+// src/operation-helpers/create-remove-read-only-hook.js
+function createRemoveReadOnlyHook(bodyTree, queryTree) {
+  if (!bodyTree && !queryTree) {
+    return void 0;
+  }
+  return /* @__PURE__ */ __name(function removeReadOnly(ctx) {
+    if (bodyTree && ctx.body != null) {
+      ctx.body = processModelRefTree(ctx.body, bodyTree, "readOnly", ctx);
+    }
+    if (queryTree && ctx.query != null) {
+      ctx.query = processModelRefTree(ctx.query, queryTree, "readOnly", ctx);
+    }
+  }, "removeReadOnly");
+}
+__name(createRemoveReadOnlyHook, "createRemoveReadOnlyHook");
+
+// src/application-helpers/normalize-resource-definition.js
+var import_js_repository23 = require("@e22m4u/js-repository");
+
+// src/utils/pluralize.js
+var singularExceptions = [
+  /access$/i,
+  /address$/i,
+  /alias$/i,
+  /bonus$/i,
+  /boss$/i,
+  /bus$/i,
+  /business$/i,
+  /canvas$/i,
+  /class$/i,
+  /cross$/i,
+  /dress$/i,
+  /focus$/i,
+  /gas$/i,
+  /glass$/i,
+  /kiss$/i,
+  /lens$/i,
+  /loss$/i,
+  /pass$/i,
+  /plus$/i,
+  /process$/i,
+  /status$/i,
+  /success$/i,
+  /virus$/i
+];
+function pluralize(input) {
+  if (!input || typeof input !== "string") {
+    return input;
+  }
+  if (/s$/i.test(input) && !singularExceptions.some((re) => re.test(input))) {
+    return input;
+  }
+  const lastChar = input.slice(-1);
+  const isLastCharUpper = lastChar === lastChar.toUpperCase() && lastChar !== lastChar.toLowerCase();
+  if (/(s|x|z|ch|sh)$/i.test(input)) {
+    return input + (isLastCharUpper ? "ES" : "es");
+  }
+  if (/[^aeiou]y$/i.test(input)) {
+    return input.slice(0, -1) + (isLastCharUpper ? "IES" : "ies");
+  }
+  return input + (isLastCharUpper ? "S" : "s");
+}
+__name(pluralize, "pluralize");
+
+// src/operation-helpers/validate-operation-declaration.js
+var import_js_repository21 = require("@e22m4u/js-repository");
+
+// src/operation-helpers/validate-operation-optional-options.js
+var import_js_repository20 = require("@e22m4u/js-repository");
+function validateOperationOptionalOptions(operationDef, operationName, declarationLabel, container) {
+  if (operationDef.status !== void 0) {
+    if (!Number.isInteger(operationDef.status) || operationDef.status < 200 || operationDef.status > 299) {
+      throw new import_js_repository20.InvalidArgumentError(
+        'Option "status" of the %v must be an Integer from 200 to 299, but %v was given.',
+        declarationLabel,
+        operationDef.status
+      );
+    }
+    if (operationDef.status === 204 && operationDef.returns !== void 0) {
+      throw new import_js_repository20.InvalidArgumentError(
+        'Operation %v with status 204 must not have "returns".',
+        operationName
+      );
+    }
+  }
+  validateHooksOption(operationDef.preHandler, "preHandler", declarationLabel);
+  validateHooksOption(
+    operationDef.postHandler,
+    "postHandler",
+    declarationLabel
+  );
+  if (operationDef.params !== void 0 && !isPlainObject(operationDef.params)) {
+    throw new import_js_repository20.InvalidArgumentError(
+      'Option "params" of the %v must be an Object, but %v was given.',
+      declarationLabel,
+      operationDef.params
+    );
+  }
+  if (operationDef.query !== void 0 && !isPlainObject(operationDef.query)) {
+    throw new import_js_repository20.InvalidArgumentError(
+      'Option "query" of the %v must be an Object, but %v was given.',
+      declarationLabel,
+      operationDef.query
+    );
+  }
+  if (operationDef.description !== void 0 && typeof operationDef.description !== "string") {
+    throw new import_js_repository20.InvalidArgumentError(
+      'Option "description" of the %v must be a String, but %v was given.',
+      declarationLabel,
+      operationDef.description
+    );
+  }
+  if (operationDef.params !== void 0) {
+    validatePropertyMap(
+      operationDef.params,
+      "params",
+      declarationLabel,
+      container
+    );
+  }
+  if (operationDef.query !== void 0) {
+    validatePropertyMap(
+      operationDef.query,
+      "query",
+      declarationLabel,
+      container
+    );
+  }
+  if (isPlainObject(operationDef.body)) {
+    validatePropertyMap(operationDef.body, "body", declarationLabel, container);
+  }
+  if (isPlainObject(operationDef.returns)) {
+    validatePropertyMap(
+      operationDef.returns,
+      "returns",
+      declarationLabel,
+      container
+    );
+  }
+  validateRootDeclaration(operationDef.body, "body", declarationLabel);
+  validateRootDeclaration(operationDef.returns, "returns", declarationLabel);
+}
+__name(validateOperationOptionalOptions, "validateOperationOptionalOptions");
+
+// src/operation-helpers/validate-operation-declaration.js
+function validateOperationDeclaration(operationName, operationDef, container = void 0) {
+  if (!operationName || typeof operationName !== "string") {
+    throw new import_js_repository21.InvalidArgumentError(
+      "Operation name must be a non-empty String, but %v was given.",
+      operationName
+    );
+  }
+  if (!isPlainObject(operationDef)) {
+    throw new import_js_repository21.InvalidArgumentError(
+      "Operation %v must be an Object, but %v was given.",
+      operationName,
+      operationDef
+    );
+  }
+  const declarationLabel = `operation ${operationName}`;
+  const { method, path: path2 } = operationDef;
+  if (!method || typeof method !== "string") {
+    throw new import_js_repository21.InvalidArgumentError(
+      'Operation %v requires the option "method" to be a non-empty String, but %v was given.',
+      operationName,
+      method
+    );
+  }
+  if (!OPERATION_HTTP_METHODS.includes(method.toUpperCase())) {
+    throw new import_js_repository21.InvalidArgumentError(
+      'Option "method" of the operation %v must be one of HTTP methods: %l, but %v was given.',
+      operationName,
+      OPERATION_HTTP_METHODS,
+      method
+    );
+  }
+  if (path2 === void 0) {
+    throw new import_js_repository21.InvalidArgumentError(
+      'Operation %v requires the option "path".',
+      operationName
+    );
+  }
+  validatePathOption(path2, "path");
+  if (typeof operationDef.handler !== "function") {
+    throw new import_js_repository21.InvalidArgumentError(
+      'Operation %v requires the option "handler" to be a Function, but %v was given.',
+      operationName,
+      operationDef.handler
+    );
+  }
+  validateOperationOptionalOptions(
+    operationDef,
+    operationName,
+    declarationLabel,
+    container
+  );
+  const pathParamNames = extractPathParamNames(path2, declarationLabel);
+  const paramsDef = operationDef.params || {};
+  pathParamNames.forEach((paramName) => {
+    if (!Object.prototype.hasOwnProperty.call(paramsDef, paramName)) {
+      throw new import_js_repository21.InvalidArgumentError(
+        'Operation %v has a path parameter %v that is not declared in "params".',
+        operationName,
+        paramName
+      );
+    }
+  });
+}
+__name(validateOperationDeclaration, "validateOperationDeclaration");
+
+// src/operation-helpers/validate-operation-override-declaration.js
+var import_js_repository22 = require("@e22m4u/js-repository");
+function validateOperationOverrideDeclaration(operationName, overrideDef, container = void 0) {
+  if (!operationName || typeof operationName !== "string") {
+    throw new import_js_repository22.InvalidArgumentError(
+      "Operation name must be a non-empty String, but %v was given.",
+      operationName
+    );
+  }
+  if (!isPlainObject(overrideDef)) {
+    throw new import_js_repository22.InvalidArgumentError(
+      "Override of the operation %v must be an Object, but %v was given.",
+      operationName,
+      overrideDef
+    );
+  }
+  for (const optionName of Object.keys(overrideDef)) {
+    if (!OPERATION_OPTION_NAMES.includes(optionName)) {
+      throw new import_js_repository22.InvalidArgumentError(
+        "Option %v is not supported in the override of the operation %v.",
+        optionName,
+        operationName
+      );
+    }
+  }
+  const declarationLabel = `operation ${operationName}`;
+  const { method, path: path2, handler } = overrideDef;
+  if (method !== void 0) {
+    if (!method || typeof method !== "string") {
+      throw new import_js_repository22.InvalidArgumentError(
+        'Operation %v requires the option "method" to be a non-empty String, but %v was given.',
+        operationName,
+        method
+      );
+    }
+    if (!OPERATION_HTTP_METHODS.includes(method.toUpperCase())) {
+      throw new import_js_repository22.InvalidArgumentError(
+        'Option "method" of the operation %v must be one of HTTP methods: %l, but %v was given.',
+        operationName,
+        OPERATION_HTTP_METHODS,
+        method
+      );
+    }
+  }
+  if (path2 !== void 0) {
+    validatePathOption(path2, "path");
+  }
+  if (handler !== void 0 && typeof handler !== "function") {
+    throw new import_js_repository22.InvalidArgumentError(
+      'Option "handler" of the operation %v must be a Function, but %v was given.',
+      operationName,
+      handler
+    );
+  }
+  validateOperationOptionalOptions(
+    overrideDef,
+    operationName,
+    declarationLabel,
+    container
+  );
+}
+__name(validateOperationOverrideDeclaration, "validateOperationOverrideDeclaration");
+
+// src/application-helpers/normalize-resource-definition.js
+function normalizeResourceDefinition(resourceDefinition, resourceRegistry, container) {
+  if (!isPlainObject(resourceDefinition)) {
+    throw new import_js_repository23.InvalidArgumentError(
+      "Resource definition must be an Object, but %v was given.",
+      resourceDefinition
+    );
+  }
+  const {
+    model: modelDef,
+    path: pathDef,
+    expose,
+    operations: opsDef,
+    overrides: overridesDef,
+    preHandler,
+    postHandler
+  } = resourceDefinition;
+  let modelName;
+  if (modelDef !== void 0) {
+    if (typeof modelDef !== "string" || !modelDef) {
+      throw new import_js_repository23.InvalidArgumentError(
+        'Option "model" of the resource must be a non-empty String, but %v was given.',
+        modelDef
+      );
+    }
+    if (resourceRegistry.hasModelResource(modelDef)) {
+      throw new import_js_repository23.InvalidArgumentError(
+        "Resource for the model %v is already defined.",
+        modelDef
+      );
+    }
+    modelName = modelDef;
+  }
+  let resourcePath = pathDef;
+  if (resourcePath === void 0) {
+    if (modelName === void 0) {
+      throw new import_js_repository23.InvalidArgumentError(
+        'Resource without "model" requires the option "path".'
+      );
+    }
+    resourcePath = `/${pluralize(modelName)}`;
+  }
+  validatePathOption(resourcePath, "path");
+  validateHooksOption(preHandler, "preHandler", "resource");
+  validateHooksOption(postHandler, "postHandler", "resource");
+  if (opsDef !== void 0 && !isPlainObject(opsDef)) {
+    throw new import_js_repository23.InvalidArgumentError(
+      'Option "operations" of the resource must be an Object, but %v was given.',
+      opsDef
+    );
+  }
+  if (overridesDef !== void 0 && !isPlainObject(overridesDef)) {
+    throw new import_js_repository23.InvalidArgumentError(
+      'Option "overrides" of the resource must be an Object, but %v was given.',
+      overridesDef
+    );
+  }
+  if (modelName === void 0) {
+    if (opsDef === void 0) {
+      throw new import_js_repository23.InvalidArgumentError(
+        'Resource without "model" requires the option "operations".'
+      );
+    }
+    if (Object.keys(opsDef).length === 0) {
+      throw new import_js_repository23.InvalidArgumentError(
+        'Option "operations" of the resource without "model" must not be empty.'
+      );
+    }
+  }
+  if (opsDef) {
+    for (const [operationName, operationDef] of Object.entries(opsDef)) {
+      validateOperationDeclaration(operationName, operationDef, container);
+    }
+  }
+  const allowedOperationNames = /* @__PURE__ */ new Set();
+  if (modelName !== void 0) {
+    Object.keys(builtInOperations).forEach((name) => {
+      allowedOperationNames.add(name);
+    });
+  }
+  if (opsDef) {
+    Object.keys(opsDef).forEach((name) => {
+      allowedOperationNames.add(name);
+    });
+  }
+  if (overridesDef) {
+    for (const [operationName, overrideDef] of Object.entries(overridesDef)) {
+      if (!allowedOperationNames.has(operationName)) {
+        throw new import_js_repository23.InvalidArgumentError(
+          "Resource overrides an unknown operation %v.",
+          operationName
+        );
+      }
+      validateOperationOverrideDeclaration(
+        operationName,
+        overrideDef,
+        container
+      );
+    }
+  }
+  if (expose !== void 0) {
+    if (!Array.isArray(expose)) {
+      throw new import_js_repository23.InvalidArgumentError(
+        'Option "expose" of the resource must be an Array, but %v was given.',
+        expose
+      );
+    }
+    expose.forEach((name, index) => {
+      if (!name || typeof name !== "string") {
+        throw new import_js_repository23.InvalidArgumentError(
+          'Element %d of the option "expose" must be a non-empty String, but %v was given.',
+          index,
+          name
+        );
+      }
+      if (!allowedOperationNames.has(name)) {
+        throw new import_js_repository23.InvalidArgumentError(
+          "Resource exposes an unknown operation %v.",
+          name
+        );
+      }
+    });
+  }
+  const resourceDef = { path: resourcePath };
+  if (modelName !== void 0) {
+    resourceDef.model = modelName;
+  }
+  if (expose !== void 0) {
+    resourceDef.expose = (0, import_js_repository23.cloneDeep)(expose);
+  }
+  if (opsDef !== void 0) {
+    resourceDef.operations = (0, import_js_repository23.cloneDeep)(opsDef);
+  }
+  if (overridesDef !== void 0) {
+    resourceDef.overrides = (0, import_js_repository23.cloneDeep)(overridesDef);
+  }
+  if (preHandler !== void 0) {
+    resourceDef.preHandler = (0, import_js_repository23.cloneDeep)(preHandler);
+  }
+  if (postHandler !== void 0) {
+    resourceDef.postHandler = (0, import_js_repository23.cloneDeep)(postHandler);
+  }
+  return resourceDef;
+}
+__name(normalizeResourceDefinition, "normalizeResourceDefinition");
+
+// src/application-hook-registry.js
+var import_js_service3 = require("@e22m4u/js-service");
+var import_js_repository24 = require("@e22m4u/js-repository");
+var ApplicationHookType = {
+  AFTER_BUILD: "afterBuild"
+};
+var APPLICATION_HOOK_TYPES = Object.values(ApplicationHookType);
+var ApplicationHookRegistry = class extends import_js_service3.Service {
+  static {
+    __name(this, "ApplicationHookRegistry");
+  }
+  /**
+   * Hooks.
+   *
+   * @type {Map<string, Function[]>}
+   * @private
+   */
+  _hooks = /* @__PURE__ */ new Map();
+  /**
+   * Add hook.
+   *
+   * @param {string} type
+   * @param {Function} hook
+   * @returns {this}
+   */
+  addHook(type, hook) {
+    this._assertSupportedType(type);
+    if (!hook || typeof hook !== "function") {
+      throw new import_js_repository24.InvalidArgumentError(
+        "Application hook %v must be a Function, but %v was given.",
+        type,
+        hook
+      );
+    }
+    const hooks = this._hooks.get(type) || [];
+    hooks.push(hook);
+    this._hooks.set(type, hooks);
+    return this;
+  }
+  /**
+   * Has hook.
+   *
+   * @param {string} type
+   * @param {Function} hook
+   * @returns {boolean}
+   */
+  hasHook(type, hook) {
+    this._assertSupportedType(type);
+    if (!hook || typeof hook !== "function") {
+      throw new import_js_repository24.InvalidArgumentError(
+        "Application hook %v must be a Function, but %v was given.",
+        type,
+        hook
+      );
+    }
+    const hooks = this._hooks.get(type) || [];
+    return hooks.indexOf(hook) > -1;
+  }
+  /**
+   * Get hooks.
+   *
+   * @param {string} type
+   * @returns {Function[]}
+   */
+  getHooks(type) {
+    this._assertSupportedType(type);
+    return this._hooks.get(type) || [];
+  }
+  /**
+   * Invoke hooks sequentially.
+   *
+   * @param {string} type
+   * @param {...*} args
+   * @returns {Promise<void>}
+   */
+  async invokeHooks(type, ...args) {
+    const hooks = this.getHooks(type).slice();
+    for (const hook of hooks) {
+      await hook(...args);
+    }
+  }
+  /**
+   * Assert that the hook type is supported.
+   *
+   * @param {*} type
+   * @private
+   */
+  _assertSupportedType(type) {
+    if (!type || typeof type !== "string") {
+      throw new import_js_repository24.InvalidArgumentError(
+        "Hook type is required, but %v was given.",
+        type
+      );
+    }
+    if (!APPLICATION_HOOK_TYPES.includes(type)) {
+      throw new import_js_repository24.InvalidArgumentError("Hook type %v is not supported.", type);
+    }
+  }
+};
+
+// src/application-helpers/normalize-option-helpers.js
+var import_js_repository25 = require("@e22m4u/js-repository");
+
+// src/utils/apply-base-path.js
+function normalizePath(path2) {
+  if (!path2) {
+    return "/";
+  }
+  const normalized = path2.replace(/\/+/g, "/");
+  if (normalized.length > 1 && normalized.endsWith("/")) {
+    return normalized.slice(0, -1);
+  }
+  return normalized.startsWith("/") ? normalized : `/${normalized}`;
+}
+__name(normalizePath, "normalizePath");
+function joinPaths(...parts) {
+  const joined = parts.filter((part) => part != null && part !== "").join("/");
+  return normalizePath(joined);
+}
+__name(joinPaths, "joinPaths");
+function applyBasePath(basePath, path2) {
+  if (!basePath) {
+    return normalizePath(path2);
+  }
+  return joinPaths(basePath, path2);
+}
+__name(applyBasePath, "applyBasePath");
+
+// src/application-helpers/normalize-option-helpers.js
+function normalizeBasePathOption(value) {
+  if (value === void 0) {
+    return "";
+  }
+  if (typeof value !== "string") {
+    throw new import_js_repository25.InvalidArgumentError(
+      'Option "basePath" must be a String, but %v was given.',
+      value
+    );
+  }
+  if (!value || value === "/") {
+    return "";
+  }
+  if (!value.startsWith("/")) {
+    throw new import_js_repository25.InvalidArgumentError(
+      'Option "basePath" must start with "/", but %v was given.',
+      value
+    );
+  }
+  if (value.includes("?") || value.includes("#")) {
+    throw new import_js_repository25.InvalidArgumentError(
+      'Option "basePath" must be a path without query or hash, but %v was given.',
+      value
+    );
+  }
+  const normalized = normalizePath(value);
+  return normalized === "/" ? "" : normalized;
+}
+__name(normalizeBasePathOption, "normalizeBasePathOption");
+function normalizeOpenApiOption(value) {
+  if (value === void 0 || value === false) {
+    return { enabled: false, path: "/openapi.json", document: void 0 };
+  }
+  if (value === true) {
+    return { enabled: true, path: "/openapi.json", document: void 0 };
+  }
+  if (!isPlainObject(value)) {
+    throw new import_js_repository25.InvalidArgumentError(
+      'Option "openApi" must be a Boolean or an Object, but %v was given.',
+      value
+    );
+  }
+  const { path: rawDocPath, ...rawDocument } = value;
+  const docPath = rawDocPath === void 0 ? "/openapi.json" : rawDocPath;
+  validatePathOption(docPath, "openApi.path");
+  if (value.info !== void 0 && !isPlainObject(value.info)) {
+    throw new import_js_repository25.InvalidArgumentError(
+      'Option "openApi.info" must be an Object, but %v was given.',
+      value.info
+    );
+  }
+  const document = Object.fromEntries(
+    Object.entries(rawDocument).filter(
+      ([, fieldValue]) => fieldValue !== void 0
+    )
+  );
+  const hasDocumentFields = Object.keys(document).length > 0;
+  return {
+    enabled: true,
+    path: docPath,
+    document: hasDocumentFields ? (0, import_js_repository25.cloneDeep)(document) : void 0
+  };
+}
+__name(normalizeOpenApiOption, "normalizeOpenApiOption");
+function normalizeHooksOption(value, optionName) {
+  if (value === void 0) {
+    return [];
+  }
+  if (typeof value === "function") {
+    return [value];
+  }
+  if (!Array.isArray(value)) {
+    throw new import_js_repository25.InvalidArgumentError(
+      "Option %v must be a Function or an Array of Functions, but %v was given.",
+      optionName,
+      value
+    );
+  }
+  value.forEach((hook, index) => {
+    if (typeof hook !== "function") {
+      throw new import_js_repository25.InvalidArgumentError(
+        "Element %d of the option %v must be a Function, but %v was given.",
+        index,
+        optionName,
+        hook
+      );
+    }
+  });
+  return value.slice();
+}
+__name(normalizeHooksOption, "normalizeHooksOption");
+
+// src/application-helpers/openapi-helpers.js
+var import_node_http = require("node:http");
+var import_js_repository26 = require("@e22m4u/js-repository");
+function convertRefsToOpenApi(node) {
+  if (Array.isArray(node)) {
+    node.forEach(convertRefsToOpenApi);
+    return;
+  }
+  if (!node || typeof node !== "object") {
+    return;
+  }
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "$ref" && typeof value === "string" && !value.startsWith("#")) {
+      node[key] = `#/components/schemas/${value}`;
+    } else {
+      convertRefsToOpenApi(value);
+    }
+  }
+}
+__name(convertRefsToOpenApi, "convertRefsToOpenApi");
+function createOpenApiSchemaCopy(schema) {
+  const copy = (0, import_js_repository26.cloneDeep)(schema);
+  convertRefsToOpenApi(copy);
+  return copy;
+}
+__name(createOpenApiSchemaCopy, "createOpenApiSchemaCopy");
+function applyInlineSchemaExamples(schema, resolveRef) {
+  if (!schema || typeof schema !== "object" || schema.$ref) {
+    return;
+  }
+  if (schema.type === "array" && schema.items) {
+    applyInlineSchemaExamples(schema.items, resolveRef);
+    return;
+  }
+  if (schema.properties) {
+    buildEmptyExample(schema, { resolveRef, propertiesOnly: true });
+  }
+}
+__name(applyInlineSchemaExamples, "applyInlineSchemaExamples");
+function applyOpenApiOperationExamples(openApi, resolveRef) {
+  if (!openApi || typeof openApi !== "object") {
+    return;
+  }
+  if (Array.isArray(openApi.parameters)) {
+    openApi.parameters.forEach((parameter) => {
+      if (parameter.schema) {
+        buildEmptyExample(parameter.schema, { resolveRef });
+      }
+      if (parameter.content && typeof parameter.content === "object") {
+        Object.values(parameter.content).forEach((media) => {
+          if (media && media.schema) {
+            buildEmptyExample(media.schema, { resolveRef });
+          }
+        });
+      }
+    });
+  }
+  if (openApi.requestBody && openApi.requestBody.content && typeof openApi.requestBody.content === "object") {
+    Object.values(openApi.requestBody.content).forEach((media) => {
+      if (media && media.schema) {
+        applyInlineSchemaExamples(media.schema, resolveRef);
+      }
+    });
+  }
+  if (openApi.responses && typeof openApi.responses === "object") {
+    Object.values(openApi.responses).forEach((response) => {
+      if (response && response.content && typeof response.content === "object") {
+        Object.values(response.content).forEach((media) => {
+          if (media && media.schema) {
+            applyInlineSchemaExamples(media.schema, resolveRef);
+          }
+        });
+      }
+    });
+  }
+}
+__name(applyOpenApiOperationExamples, "applyOpenApiOperationExamples");
+function getStatusDescription(statusCode) {
+  return import_node_http.STATUS_CODES[statusCode] || String(statusCode);
+}
+__name(getStatusDescription, "getStatusDescription");
+
+// src/application-helpers/operation-reference-helpers.js
+var import_js_repository27 = require("@e22m4u/js-repository");
+var DATA_TYPE_VALUES = new Set(Object.values(import_js_repository27.DataType));
+function resolveOperationModelReference(reference, context, definitionRegistry, declarationLabel) {
+  if (typeof reference !== "string" || !reference) {
+    return void 0;
+  }
+  if (definitionRegistry.hasModel(reference)) {
+    return {
+      model: reference,
+      refName: context === "returns" ? reference : `${reference}Input`
+    };
+  }
+  const partialSuffix = "Partial";
+  if (reference.endsWith(partialSuffix)) {
+    const baseName = reference.slice(0, -partialSuffix.length);
+    if (definitionRegistry.hasModel(baseName)) {
+      if (context === "body") {
+        return { model: baseName, refName: `${baseName}PartialInput` };
+      }
+      throw new import_js_repository27.InvalidArgumentError(
+        "Partial model reference %v is not allowed in %v of the %v.",
+        reference,
+        context,
+        declarationLabel
+      );
+    }
+  }
+  if (DATA_TYPE_VALUES.has(reference)) {
+    return void 0;
+  }
+  throw new import_js_repository27.InvalidArgumentError(
+    "Unknown model reference %v in %v of the %v.",
+    reference,
+    context,
+    declarationLabel
+  );
+}
+__name(resolveOperationModelReference, "resolveOperationModelReference");
+function validateOperationPropertyReferences(propertyMap, context, definitionRegistry, operationLabel) {
+  if (!propertyMap || typeof propertyMap !== "object" || Array.isArray(propertyMap)) {
+    return;
+  }
+  for (const propDef of Object.values(propertyMap)) {
+    if (!propDef || typeof propDef !== "object" || Array.isArray(propDef)) {
+      continue;
+    }
+    if (propDef.model !== void 0) {
+      resolveOperationModelReference(
+        propDef.model,
+        context,
+        definitionRegistry,
+        operationLabel
+      );
+    }
+    if (propDef.itemModel !== void 0) {
+      resolveOperationModelReference(
+        propDef.itemModel,
+        context,
+        definitionRegistry,
+        operationLabel
+      );
+    }
+  }
+}
+__name(validateOperationPropertyReferences, "validateOperationPropertyReferences");
+function validateOperationRootReference(declaration, context, definitionRegistry, operationLabel) {
+  if (declaration === void 0) {
+    return;
+  }
+  if (typeof declaration === "string") {
+    resolveOperationModelReference(
+      declaration,
+      context,
+      definitionRegistry,
+      operationLabel
+    );
+    return;
+  }
+  if (Array.isArray(declaration)) {
+    declaration.forEach((item) => {
+      if (typeof item === "string") {
+        resolveOperationModelReference(
+          item,
+          context,
+          definitionRegistry,
+          operationLabel
+        );
+      } else {
+        validateOperationPropertyReferences(
+          item,
+          context,
+          definitionRegistry,
+          operationLabel
+        );
+      }
+    });
+    return;
+  }
+  validateOperationPropertyReferences(
+    declaration,
+    context,
+    definitionRegistry,
+    operationLabel
+  );
+}
+__name(validateOperationRootReference, "validateOperationRootReference");
+function validateOperationModelReferences(operationDef, operationLabel, definitionRegistry) {
+  if (operationDef.query !== void 0) {
+    validateOperationPropertyReferences(
+      operationDef.query,
+      "query",
+      definitionRegistry,
+      operationLabel
+    );
+  }
+  validateOperationRootReference(
+    operationDef.body,
+    "body",
+    definitionRegistry,
+    operationLabel
+  );
+  validateOperationRootReference(
+    operationDef.returns,
+    "returns",
+    definitionRegistry,
+    operationLabel
+  );
+}
+__name(validateOperationModelReferences, "validateOperationModelReferences");
+
+// src/application-helpers/primary-key-helpers.js
+var import_js_repository28 = require("@e22m4u/js-repository");
+function getPrimaryKeyPropertyName(modelName, modelDef, propsDef, modelUtils) {
+  if (modelDef.datasource) {
+    return modelUtils.getPrimaryKeyAsPropertyName(modelName);
+  }
+  const entry = Object.entries(propsDef).find(
+    ([, propDef]) => propDef && typeof propDef === "object" && propDef.primaryKey
+  );
+  return entry ? entry[0] : void 0;
+}
+__name(getPrimaryKeyPropertyName, "getPrimaryKeyPropertyName");
+function resolvePrimaryKeyDataType(modelName, pkName, propsDef, modelUtils) {
+  if (!pkName) {
+    return import_js_repository28.DataType.ANY;
+  }
+  if (Object.prototype.hasOwnProperty.call(propsDef, pkName)) {
+    return modelUtils.getDataTypeFromPropertyDefinition(propsDef[pkName]);
+  }
+  return modelUtils.getDataTypeByPropertyName(modelName, pkName) || import_js_repository28.DataType.ANY;
+}
+__name(resolvePrimaryKeyDataType, "resolvePrimaryKeyDataType");
+function createPrimaryKeySchema(dataType) {
+  switch (dataType) {
+    case import_js_repository28.DataType.STRING:
+      return { type: "string" };
+    case import_js_repository28.DataType.NUMBER:
+      return { type: "number" };
+    case import_js_repository28.DataType.BOOLEAN:
+      return { type: "boolean" };
+    case import_js_repository28.DataType.ARRAY:
+      return { type: "array" };
+    case import_js_repository28.DataType.OBJECT:
+      return { type: "object" };
+    case import_js_repository28.DataType.ANY:
+      return {};
+    default:
+      return { type: dataType };
+  }
+}
+__name(createPrimaryKeySchema, "createPrimaryKeySchema");
+
 // src/application.js
-var import_js_service4 = require("@e22m4u/js-service");
 var import_js_trie_router_openapi = require("@e22m4u/js-trie-router-openapi");
 var import_js_trie_router = require("@e22m4u/js-trie-router");
 var import_js_repository29 = require("@e22m4u/js-repository");
