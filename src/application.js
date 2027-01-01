@@ -1,16 +1,43 @@
-import {STATUS_CODES} from 'node:http';
-import {pluralize} from './utils/pluralize.js';
-import {operations} from './operations/index.js';
+import {builtInModels} from './models/index.js';
+import {isPlainObject} from './utils/is-plain-object.js';
 import {ResourceRegistry} from './resource-registry.js';
 import {ResourceSchemaGenerator} from './schema-generator.js';
+import {
+  APPLICATION_HOOK_TYPES,
+  ApplicationHookType,
+  ApplicationHookRegistry,
+} from './application-hook-registry.js';
 import {buildEmptyExample} from './utils/build-empty-example.js';
 import {loadAutoload, validateAutoloadOption} from './autoload.js';
-import {validatePathOption} from './utils/validate-path-option.js';
 import {buildQueryParameter} from './utils/build-query-parameter.js';
+import {builtInOperations} from './operations/built-in-operations.js';
+import {
+  normalizeBasePathOption,
+  normalizeHooksOption,
+  normalizeOpenApiOption,
+} from './application-helpers/normalize-option-helpers.js';
+import {
+  applyOpenApiOperationExamples,
+  createOpenApiSchemaCopy,
+  getStatusDescription,
+} from './application-helpers/openapi-helpers.js';
+import {
+  resolveOperationModelReference,
+  validateOperationModelReferences,
+} from './application-helpers/operation-reference-helpers.js';
+import {
+  createPrimaryKeySchema,
+  getPrimaryKeyPropertyName,
+  resolvePrimaryKeyDataType,
+} from './application-helpers/primary-key-helpers.js';
+import {normalizeResourceDefinition} from './application-helpers/normalize-resource-definition.js';
+import {HttpStaticRouter} from '@e22m4u/js-http-static-router';
 import {TrieRouterJsonSchema} from '@e22m4u/js-trie-router-json-schema';
 import {createStripHiddenHook} from './operation-helpers/create-strip-hidden-hook.js';
+import {createRouteHooks} from './operation-helpers/create-route-hooks.js';
 import {extractPathParamNames} from './operation-helpers/extract-path-param-names.js';
 import {wrapHandlerWithStatus} from './operation-helpers/wrap-handler-with-status.js';
+import {createRouteJsonSchema} from './operation-helpers/create-route-json-schema.js';
 import {compileOperationSchemas} from './operation-helpers/compile-operation-schemas.js';
 import {createRemoveReadOnlyHook} from './operation-helpers/create-remove-read-only-hook.js';
 import {validateRouteDeclaration} from './operation-helpers/validate-route-declaration.js';
@@ -27,6 +54,7 @@ import {
   normalizePath,
 } from './utils/apply-base-path.js';
 
+import {Service, isServiceContainer} from '@e22m4u/js-service';
 import {
   OADocumentBuilder,
   TrieRouterOpenApi,
@@ -39,91 +67,13 @@ import {
 } from '@e22m4u/js-trie-router';
 
 import {
-  DataType,
   cloneDeep,
   AdapterLoader,
   DatabaseSchema,
   DefinitionRegistry,
-  RepositoryRegistry,
   InvalidArgumentError,
   ModelDefinitionUtils,
 } from '@e22m4u/js-repository';
-
-/**
- * Имена встроенных операций в порядке публикации по умолчанию.
- *
- * @type {string[]}
- */
-const BUILTIN_OPERATION_NAMES = [
-  'find',
-  'findById',
-  'count',
-  'create',
-  'patchById',
-  'replaceById',
-  'deleteById',
-];
-
-/**
- * Описания встроенных операций.
- *
- * @type {object}
- */
-const BUILTIN_OPERATION_SPECS = {
-  find: {
-    method: 'GET',
-    path: '/',
-    queryFilter: true,
-    returns: 'array',
-  },
-  findById: {
-    method: 'GET',
-    path: '/:id',
-    hasId: true,
-    queryFilter: true,
-    returns: 'model',
-    notFound: true,
-  },
-  count: {
-    method: 'GET',
-    path: '/count',
-    queryWhere: true,
-    returns: 'count',
-  },
-  create: {
-    method: 'POST',
-    path: '/',
-    queryFilter: true,
-    body: 'input',
-    returns: 'model',
-    status: 201,
-  },
-  patchById: {
-    method: 'PATCH',
-    path: '/:id',
-    hasId: true,
-    queryFilter: true,
-    body: 'partialInput',
-    returns: 'model',
-    notFound: true,
-  },
-  replaceById: {
-    method: 'PUT',
-    path: '/:id',
-    hasId: true,
-    queryFilter: true,
-    body: 'input',
-    returns: 'model',
-    notFound: true,
-  },
-  deleteById: {
-    method: 'DELETE',
-    path: '/:id',
-    hasId: true,
-    status: 204,
-    notFound: true,
-  },
-};
 
 /**
  * Суффиксы компонентов модели.
@@ -133,592 +83,9 @@ const BUILTIN_OPERATION_SPECS = {
 const MODEL_COMPONENT_SUFFIXES = ['', 'Input', 'PartialInput'];
 
 /**
- * Схема фильтра запроса.
- *
- * @returns {object}
- */
-function createFilterSchema() {
-  return {
-    type: 'object',
-    properties: {
-      where: {type: 'object'},
-      include: {
-        anyOf: [
-          {type: 'string'},
-          {type: 'array', items: {type: 'string'}},
-          {type: 'object'},
-        ],
-      },
-      fields: {
-        anyOf: [{type: 'string'}, {type: 'array', items: {type: 'string'}}],
-      },
-      order: {
-        anyOf: [{type: 'string'}, {type: 'array', items: {type: 'string'}}],
-      },
-      limit: {type: 'number'},
-      skip: {type: 'number'},
-    },
-  };
-}
-
-/**
- * Схема условия where запроса.
- *
- * @returns {object}
- */
-function createWhereSchema() {
-  return {type: 'object'};
-}
-
-/**
- * Схема ответа операции count.
- *
- * @returns {object}
- */
-function createCountResponseSchema() {
-  return {
-    type: 'object',
-    properties: {
-      count: {type: 'integer'},
-    },
-    required: ['count'],
-  };
-}
-
-/**
- * Получить имя проекции тела встроенной операции.
- *
- * @param {object} modelInfo
- * @param {object} spec
- * @returns {string}
- */
-function getBuiltinBodyRefName(modelInfo, spec) {
-  return spec.body === 'partialInput'
-    ? `${modelInfo.name}PartialInput`
-    : `${modelInfo.name}Input`;
-}
-
-/**
- * Нормализовать basePath.
- *
- * @param {*} value
- * @returns {string}
- */
-function normalizeBasePathOption(value) {
-  if (value === undefined) {
-    return '';
-  }
-  if (typeof value !== 'string') {
-    throw new InvalidArgumentError(
-      'Option "basePath" must be a String, but %v was given.',
-      value,
-    );
-  }
-  if (!value || value === '/') {
-    return '';
-  }
-  if (!value.startsWith('/')) {
-    throw new InvalidArgumentError(
-      'Option "basePath" must start with "/", but %v was given.',
-      value,
-    );
-  }
-  if (value.includes('?') || value.includes('#')) {
-    throw new InvalidArgumentError(
-      'Option "basePath" must be a path without query or hash, ' +
-        'but %v was given.',
-      value,
-    );
-  }
-  const normalized = normalizePath(value);
-  return normalized === '/' ? '' : normalized;
-}
-
-/**
- * Нормализовать опцию openApi.
- *
- * @param {*} value
- * @returns {{enabled: boolean, path: string, document: object|undefined}}
- */
-function normalizeOpenApiOption(value) {
-  if (value === undefined || value === false) {
-    return {enabled: false, path: '/openapi.json', document: undefined};
-  }
-  if (value === true) {
-    return {enabled: true, path: '/openapi.json', document: undefined};
-  }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new InvalidArgumentError(
-      'Option "openApi" must be a Boolean or an Object, but %v was given.',
-      value,
-    );
-  }
-  const docPath = value.path === undefined ? '/openapi.json' : value.path;
-  validatePathOption(docPath, 'openApi.path');
-  let document;
-  if (value.info !== undefined) {
-    if (
-      !value.info ||
-      typeof value.info !== 'object' ||
-      Array.isArray(value.info)
-    ) {
-      throw new InvalidArgumentError(
-        'Option "openApi.info" must be an Object, but %v was given.',
-        value.info,
-      );
-    }
-    document = {info: cloneDeep(value.info)};
-  }
-  return {enabled: true, path: docPath, document};
-}
-
-/**
- * Нормализовать список глобальных хуков.
- *
- * @param {*} value
- * @param {string} optionName
- * @returns {Function[]}
- */
-function normalizeHooksOption(value, optionName) {
-  if (value === undefined) {
-    return [];
-  }
-  if (typeof value === 'function') {
-    return [value];
-  }
-  if (!Array.isArray(value)) {
-    throw new InvalidArgumentError(
-      'Option %v must be a Function or an Array of Functions, ' +
-        'but %v was given.',
-      optionName,
-      value,
-    );
-  }
-  value.forEach((hook, index) => {
-    if (typeof hook !== 'function') {
-      throw new InvalidArgumentError(
-        'Element %d of the option %v must be a Function, but %v was given.',
-        index,
-        optionName,
-        hook,
-      );
-    }
-  });
-  return value.slice();
-}
-
-/**
- * Получить имя свойства первичного ключа модели.
- *
- * @param {string} modelName
- * @param {object} modelDef
- * @param {object} propsDef
- * @param {ModelDefinitionUtils} modelUtils
- * @returns {string|undefined}
- */
-function getPrimaryKeyPropertyName(modelName, modelDef, propsDef, modelUtils) {
-  if (modelDef.datasource) {
-    return modelUtils.getPrimaryKeyAsPropertyName(modelName);
-  }
-  const entry = Object.entries(propsDef).find(
-    ([, propDef]) =>
-      propDef && typeof propDef === 'object' && propDef.primaryKey,
-  );
-  return entry ? entry[0] : undefined;
-}
-
-/**
- * Получить тип данных первичного ключа модели.
- *
- * Явный первичный ключ сохраняет объявленный тип (включая DataType.ANY).
- * Неявный первичный ключ уточняется у предзагруженного адаптера.
- *
- * @param {string} modelName
- * @param {string|undefined} pkName
- * @param {Record<string, any>} propsDef
- * @param {ModelDefinitionUtils} modelUtils
- * @returns {string}
- */
-function resolvePrimaryKeyDataType(modelName, pkName, propsDef, modelUtils) {
-  if (!pkName) {
-    return DataType.ANY;
-  }
-  if (Object.prototype.hasOwnProperty.call(propsDef, pkName)) {
-    return modelUtils.getDataTypeFromPropertyDefinition(propsDef[pkName]);
-  }
-  return (
-    modelUtils.getDataTypeByPropertyName(modelName, pkName) || DataType.ANY
-  );
-}
-
-/**
- * Схема параметра первичного ключа по типу данных.
- *
- * @param {string} dataType
- * @returns {object}
- */
-function createPrimaryKeySchema(dataType) {
-  switch (dataType) {
-    case DataType.STRING:
-      return {type: 'string'};
-    case DataType.NUMBER:
-      return {type: 'number'};
-    case DataType.BOOLEAN:
-      return {type: 'boolean'};
-    case DataType.ARRAY:
-      return {type: 'array'};
-    case DataType.OBJECT:
-      return {type: 'object'};
-    case DataType.ANY:
-      return {};
-    default:
-      return {type: dataType};
-  }
-}
-
-/**
- * Преобразовать внутренние $ref в ссылки на компоненты OpenAPI.
- *
- * @param {*} node
- */
-function convertRefsToOpenApi(node) {
-  if (Array.isArray(node)) {
-    node.forEach(convertRefsToOpenApi);
-    return;
-  }
-  if (!node || typeof node !== 'object') {
-    return;
-  }
-  for (const [key, value] of Object.entries(node)) {
-    if (key === '$ref' && typeof value === 'string' && !value.startsWith('#')) {
-      node[key] = `#/components/schemas/${value}`;
-    } else {
-      convertRefsToOpenApi(value);
-    }
-  }
-}
-
-/**
- * Создать OpenAPI-копию JSON Schema.
- *
- * @param {object} schema
- * @returns {object}
- */
-function createOpenApiSchemaCopy(schema) {
-  const copy = cloneDeep(schema);
-  convertRefsToOpenApi(copy);
-  return copy;
-}
-
-/**
- * Проставить examples в inline-схеме тела/ответа.
- *
- * @param {object} schema
- * @param {Function} resolveRef
- */
-function applyInlineSchemaExamples(schema, resolveRef) {
-  if (!schema || typeof schema !== 'object' || schema.$ref) {
-    return;
-  }
-  if (schema.type === 'array' && schema.items) {
-    applyInlineSchemaExamples(schema.items, resolveRef);
-    return;
-  }
-  if (schema.properties) {
-    buildEmptyExample(schema, {resolveRef, propertiesOnly: true});
-  }
-}
-
-/**
- * Проставить examples в OpenAPI-метаданные операции.
- *
- * @param {object} openApi
- * @param {Function} resolveRef
- */
-function applyOpenApiOperationExamples(openApi, resolveRef) {
-  if (!openApi || typeof openApi !== 'object') {
-    return;
-  }
-  if (Array.isArray(openApi.parameters)) {
-    openApi.parameters.forEach(parameter => {
-      if (parameter.schema) {
-        buildEmptyExample(parameter.schema, {resolveRef});
-      }
-      if (parameter.content && typeof parameter.content === 'object') {
-        Object.values(parameter.content).forEach(media => {
-          if (media && media.schema) {
-            buildEmptyExample(media.schema, {resolveRef});
-          }
-        });
-      }
-    });
-  }
-  if (
-    openApi.requestBody &&
-    openApi.requestBody.content &&
-    typeof openApi.requestBody.content === 'object'
-  ) {
-    Object.values(openApi.requestBody.content).forEach(media => {
-      if (media && media.schema) {
-        applyInlineSchemaExamples(media.schema, resolveRef);
-      }
-    });
-  }
-  if (openApi.responses && typeof openApi.responses === 'object') {
-    Object.values(openApi.responses).forEach(response => {
-      if (
-        response &&
-        response.content &&
-        typeof response.content === 'object'
-      ) {
-        Object.values(response.content).forEach(media => {
-          if (media && media.schema) {
-            applyInlineSchemaExamples(media.schema, resolveRef);
-          }
-        });
-      }
-    });
-  }
-}
-
-/**
- * Получить OpenAPI-ссылку на компонент.
- *
- * @param {string} name
- * @returns {{$ref: string}}
- */
-function componentRef(name) {
-  return {$ref: `#/components/schemas/${name}`};
-}
-
-/**
- * Получить описание HTTP-статуса.
- *
- * @param {number} statusCode
- * @returns {string}
- */
-function getStatusDescription(statusCode) {
-  return STATUS_CODES[statusCode] || String(statusCode);
-}
-
-/**
- * Значения DataType для проверки корневых ссылок операций.
- *
- * @type {Set<string>}
- */
-const DATA_TYPE_VALUES = new Set(Object.values(DataType));
-
-/**
- * Разрешить ссылку на модель в декларации операции или маршрута.
- *
- * Возвращает имя модели и имя базовой проекции для ссылки, либо undefined
- * для скалярного типа DataType. Некорректные ссылки приводят к ошибке.
- *
- * @param {string} reference
- * @param {string} context
- * @param {DefinitionRegistry} definitionRegistry
- * @param {string} declarationLabel
- * @returns {{model: string, refName: string}|undefined}
- */
-function resolveOperationModelReference(
-  reference,
-  context,
-  definitionRegistry,
-  declarationLabel,
-) {
-  if (typeof reference !== 'string' || !reference) {
-    return undefined;
-  }
-  if (definitionRegistry.hasModel(reference)) {
-    return {
-      model: reference,
-      refName: context === 'returns' ? reference : `${reference}Input`,
-    };
-  }
-  const partialSuffix = 'Partial';
-  if (reference.endsWith(partialSuffix)) {
-    const baseName = reference.slice(0, -partialSuffix.length);
-    if (definitionRegistry.hasModel(baseName)) {
-      if (context === 'body') {
-        return {model: baseName, refName: `${baseName}PartialInput`};
-      }
-      throw new InvalidArgumentError(
-        'Partial model reference %v is not allowed in %v of the %v.',
-        reference,
-        context,
-        declarationLabel,
-      );
-    }
-  }
-  if (DATA_TYPE_VALUES.has(reference)) {
-    return undefined;
-  }
-  throw new InvalidArgumentError(
-    'Unknown model reference %v in %v of the %v.',
-    reference,
-    context,
-    declarationLabel,
-  );
-}
-
-/**
- * Проверить ссылку на модель в декларации операции.
- *
- * @param {string} reference
- * @param {string} context
- * @param {DefinitionRegistry} definitionRegistry
- * @param {string} operationLabel
- */
-function validateOperationModelReference(
-  reference,
-  context,
-  definitionRegistry,
-  operationLabel,
-) {
-  resolveOperationModelReference(
-    reference,
-    context,
-    definitionRegistry,
-    operationLabel,
-  );
-}
-
-/**
- * Проверить ссылки на модели в карте свойств операции.
- *
- * @param {object} propertyMap
- * @param {string} context
- * @param {DefinitionRegistry} definitionRegistry
- * @param {string} operationLabel
- */
-function validateOperationPropertyReferences(
-  propertyMap,
-  context,
-  definitionRegistry,
-  operationLabel,
-) {
-  if (
-    !propertyMap ||
-    typeof propertyMap !== 'object' ||
-    Array.isArray(propertyMap)
-  ) {
-    return;
-  }
-  for (const propDef of Object.values(propertyMap)) {
-    if (!propDef || typeof propDef !== 'object' || Array.isArray(propDef)) {
-      continue;
-    }
-    if (propDef.model !== undefined) {
-      validateOperationModelReference(
-        propDef.model,
-        context,
-        definitionRegistry,
-        operationLabel,
-      );
-    }
-    if (propDef.itemModel !== undefined) {
-      validateOperationModelReference(
-        propDef.itemModel,
-        context,
-        definitionRegistry,
-        operationLabel,
-      );
-    }
-  }
-}
-
-/**
- * Проверить корневую ссылку body/returns.
- *
- * @param {*} declaration
- * @param {string} context
- * @param {DefinitionRegistry} definitionRegistry
- * @param {string} operationLabel
- */
-function validateOperationRootReference(
-  declaration,
-  context,
-  definitionRegistry,
-  operationLabel,
-) {
-  if (declaration === undefined) {
-    return;
-  }
-  if (typeof declaration === 'string') {
-    validateOperationModelReference(
-      declaration,
-      context,
-      definitionRegistry,
-      operationLabel,
-    );
-    return;
-  }
-  if (Array.isArray(declaration)) {
-    declaration.forEach(item => {
-      if (typeof item === 'string') {
-        validateOperationModelReference(
-          item,
-          context,
-          definitionRegistry,
-          operationLabel,
-        );
-      } else {
-        validateOperationPropertyReferences(
-          item,
-          context,
-          definitionRegistry,
-          operationLabel,
-        );
-      }
-    });
-    return;
-  }
-  validateOperationPropertyReferences(
-    declaration,
-    context,
-    definitionRegistry,
-    operationLabel,
-  );
-}
-
-/**
- * Проверить ссылки на модели в операции.
- *
- * @param {object} operationDef
- * @param {string} operationLabel
- * @param {DefinitionRegistry} definitionRegistry
- */
-function validateOperationModelReferences(
-  operationDef,
-  operationLabel,
-  definitionRegistry,
-) {
-  if (operationDef.query !== undefined) {
-    validateOperationPropertyReferences(
-      operationDef.query,
-      'query',
-      definitionRegistry,
-      operationLabel,
-    );
-  }
-  validateOperationRootReference(
-    operationDef.body,
-    'body',
-    definitionRegistry,
-    operationLabel,
-  );
-  validateOperationRootReference(
-    operationDef.returns,
-    'returns',
-    definitionRegistry,
-    operationLabel,
-  );
-}
-
-/**
  * Application.
  */
-export class Application {
+export class Application extends Service {
   /**
    * Trie router.
    *
@@ -726,14 +93,6 @@ export class Application {
    * @private
    */
   _router;
-
-  /**
-   * Service container owned by the router.
-   *
-   * @type {import('@e22m4u/js-service').ServiceContainer}
-   * @private
-   */
-  _container;
 
   /**
    * Database schema service.
@@ -758,6 +117,14 @@ export class Application {
    * @private
    */
   _resourceRegistry;
+
+  /**
+   * Application hook registry.
+   *
+   * @type {ApplicationHookRegistry}
+   * @private
+   */
+  _applicationHookRegistry;
 
   /**
    * Custom route definitions declared by defineRoute.
@@ -826,13 +193,22 @@ export class Application {
   /**
    * Constructor.
    *
+   * @param {import('@e22m4u/js-service').ServiceContainer|object} [containerOrOptions]
    * @param {object} [options]
    */
-  constructor(options = {}) {
+  constructor(containerOrOptions, options) {
+    if (isServiceContainer(containerOrOptions)) {
+      super(containerOrOptions);
+    } else if (containerOrOptions !== undefined) {
+      super();
+      options = containerOrOptions;
+    } else {
+      super();
+    }
     if (options === undefined) {
       options = {};
     }
-    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    if (!isPlainObject(options)) {
       throw new InvalidArgumentError(
         'Parameter "options" must be an Object, but %v was given.',
         options,
@@ -847,41 +223,49 @@ export class Application {
     );
     validateAutoloadOption(options.autoload);
 
+    // иначе `app.getService(Application)` создаст
+    // второй экземпляр вместо возврата текущего
+    this.setService(Application, this);
+
     this._basePath = basePath;
     this._openApi = openApi;
     this._autoload = options.autoload;
 
-    this._router = new TrieRouter();
-    this._container = this._router.container;
-    this._container.set(TrieRouter, this._router);
-    this._databaseSchema = this._container.get(DatabaseSchema);
-    this._container.get(RepositoryRegistry);
-    this._modelMetaRegistry = new ModelMetaRegistry();
-    this._resourceRegistry = new ResourceRegistry();
-    this._container.set(ModelMetaRegistry, this._modelMetaRegistry);
-    this._container.set(ResourceRegistry, this._resourceRegistry);
+    this._router = this.getService(TrieRouter);
+    this._databaseSchema = this.getService(DatabaseSchema);
+    this._modelMetaRegistry = this.getService(ModelMetaRegistry);
+    this._resourceRegistry = this.getService(ResourceRegistry);
+    this._applicationHookRegistry = this.getService(ApplicationHookRegistry);
+    if (options.staticBaseDir === undefined) {
+      this.getService(HttpStaticRouter);
+    } else {
+      this.getService(HttpStaticRouter, {baseDir: options.staticBaseDir});
+    }
 
+    builtInModels.forEach(modelDef => {
+      this._defineModel(cloneDeep(modelDef));
+    });
     preHandlers.forEach(hook => {
-      this._router.addHook(RouterHookType.PRE_HANDLER, hook);
+      this.addHook(RouterHookType.PRE_HANDLER, hook);
     });
     postHandlers.forEach(hook => {
-      this._router.addHook(RouterHookType.POST_HANDLER, hook);
+      this.addHook(RouterHookType.POST_HANDLER, hook);
     });
 
-    if (!this._container.has(TrieRouterJsonSchema)) {
-      this._container.use(TrieRouterJsonSchema);
+    if (!this.hasService(TrieRouterJsonSchema)) {
+      this.useService(TrieRouterJsonSchema);
     }
-    if (openApi.enabled && !this._container.has(TrieRouterOpenApi)) {
+    if (openApi.enabled && !this.hasService(TrieRouterOpenApi)) {
       const openApiOptions = openApi.document
         ? {document: openApi.document}
         : undefined;
-      this._container.use(TrieRouterOpenApi, openApiOptions);
+      this.useService(TrieRouterOpenApi, openApiOptions);
     }
     if (openApi.enabled) {
       this._router.defineRoute({
         method: 'GET',
         path: openApi.path,
-        handler: () => this._container.get(OADocumentBuilder).build(),
+        handler: () => this.getService(OADocumentBuilder).build(),
         meta: {openApi: false},
       });
     }
@@ -933,6 +317,40 @@ export class Application {
   }
 
   /**
+   * Define static route.
+   *
+   * @param {object} staticRouteDefinition
+   * @returns {this}
+   */
+  defineStaticRoute(staticRouteDefinition) {
+    this._assertConfigMutable();
+    return this._defineStaticRoute(staticRouteDefinition);
+  }
+
+  /**
+   * Add hook.
+   *
+   * @param {string} type
+   * @param {Function} hook
+   * @returns {this}
+   */
+  addHook(type, hook) {
+    if (APPLICATION_HOOK_TYPES.includes(type)) {
+      if (this._built) {
+        throw new InvalidArgumentError(
+          'Application hook %v cannot be added after build() ' +
+            'has been completed.',
+          type,
+        );
+      }
+      this._applicationHookRegistry.addHook(type, hook);
+      return this;
+    }
+    this._router.addHook(type, hook);
+    return this;
+  }
+
+  /**
    * Get repository.
    *
    * @param {string} modelName
@@ -956,6 +374,13 @@ export class Application {
           'before handling requests.',
       );
       this._router.getService(RouterErrorSender).send(request, response, error);
+      return;
+    }
+    const fileSent = await this.getService(HttpStaticRouter).handleRequest(
+      request,
+      response,
+    );
+    if (fileSent) {
       return;
     }
     return this._router.handleRequest(request, response);
@@ -994,11 +419,7 @@ export class Application {
    * @private
    */
   _defineModel(modelDefinition) {
-    if (
-      !modelDefinition ||
-      typeof modelDefinition !== 'object' ||
-      Array.isArray(modelDefinition)
-    ) {
+    if (!isPlainObject(modelDefinition)) {
       throw new InvalidArgumentError(
         'Model definition must be an Object, but %v was given.',
         modelDefinition,
@@ -1028,127 +449,12 @@ export class Application {
    * @private
    */
   _defineResource(resourceDefinition) {
-    if (
-      !resourceDefinition ||
-      typeof resourceDefinition !== 'object' ||
-      Array.isArray(resourceDefinition)
-    ) {
-      throw new InvalidArgumentError(
-        'Resource definition must be an Object, but %v was given.',
-        resourceDefinition,
-      );
-    }
-    const {
-      model: modelDef,
-      path: pathDef,
-      expose,
-      operations: opsDef,
-    } = resourceDefinition;
-    let modelName;
-    if (modelDef !== undefined) {
-      if (typeof modelDef !== 'string' || !modelDef) {
-        throw new InvalidArgumentError(
-          'Option "model" of the resource must be a non-empty String, ' +
-            'but %v was given.',
-          modelDef,
-        );
-      }
-      if (this._resourceRegistry.hasModelResource(modelDef)) {
-        throw new InvalidArgumentError(
-          'Resource for the model %v is already defined.',
-          modelDef,
-        );
-      }
-      modelName = modelDef;
-    }
-    let resourcePath = pathDef;
-    if (resourcePath === undefined) {
-      if (modelName === undefined) {
-        throw new InvalidArgumentError(
-          'Resource without "model" requires the option "path".',
-        );
-      }
-      resourcePath = `/${pluralize(modelName)}`;
-    }
-    validatePathOption(resourcePath, 'path');
-    if (opsDef !== undefined) {
-      if (!opsDef || typeof opsDef !== 'object' || Array.isArray(opsDef)) {
-        throw new InvalidArgumentError(
-          'Option "operations" of the resource must be an Object, ' +
-            'but %v was given.',
-          opsDef,
-        );
-      }
-    }
-    if (modelName === undefined) {
-      if (opsDef === undefined) {
-        throw new InvalidArgumentError(
-          'Resource without "model" requires the option "operations".',
-        );
-      }
-      if (Object.keys(opsDef).length === 0) {
-        throw new InvalidArgumentError(
-          'Option "operations" of the resource without "model" ' +
-            'must not be empty.',
-        );
-      }
-    }
-    if (opsDef) {
-      for (const [operationName, operationDef] of Object.entries(opsDef)) {
-        validateOperationDeclaration(
-          operationName,
-          operationDef,
-          this._container,
-        );
-      }
-    }
-    const allowedOperationNames = new Set();
-    if (modelName !== undefined) {
-      BUILTIN_OPERATION_NAMES.forEach(name => {
-        allowedOperationNames.add(name);
-      });
-    }
-    if (opsDef) {
-      Object.keys(opsDef).forEach(name => {
-        allowedOperationNames.add(name);
-      });
-    }
-    if (expose !== undefined) {
-      if (!Array.isArray(expose)) {
-        throw new InvalidArgumentError(
-          'Option "expose" of the resource must be an Array, ' +
-            'but %v was given.',
-          expose,
-        );
-      }
-      expose.forEach((name, index) => {
-        if (!name || typeof name !== 'string') {
-          throw new InvalidArgumentError(
-            'Element %d of the option "expose" must be a non-empty String, ' +
-              'but %v was given.',
-            index,
-            name,
-          );
-        }
-        if (!allowedOperationNames.has(name)) {
-          throw new InvalidArgumentError(
-            'Resource exposes an unknown operation %v.',
-            name,
-          );
-        }
-      });
-    }
-    const resourceDef = {path: resourcePath};
-    if (modelName !== undefined) {
-      resourceDef.model = modelName;
-    }
-    if (expose !== undefined) {
-      resourceDef.expose = cloneDeep(expose);
-    }
-    if (opsDef !== undefined) {
-      resourceDef.operations = cloneDeep(opsDef);
-    }
-    if (modelName !== undefined) {
+    const resourceDef = normalizeResourceDefinition(
+      resourceDefinition,
+      this._resourceRegistry,
+      this.container,
+    );
+    if (resourceDef.model !== undefined) {
       this._resourceRegistry.addModelResource(resourceDef);
     } else {
       this._resourceRegistry.addCustomResource(resourceDef);
@@ -1164,8 +470,20 @@ export class Application {
    * @private
    */
   _defineRoute(routeDefinition) {
-    validateRouteDeclaration(routeDefinition, this._container);
+    validateRouteDeclaration(routeDefinition, this.container);
     this._routeDefinitions.push(cloneDeep(routeDefinition));
+    return this;
+  }
+
+  /**
+   * Define static route (internal).
+   *
+   * @param {object} staticRouteDefinition
+   * @returns {this}
+   * @private
+   */
+  _defineStaticRoute(staticRouteDefinition) {
+    this.getService(HttpStaticRouter).defineRoute(staticRouteDefinition);
     return this;
   }
 
@@ -1197,16 +515,21 @@ export class Application {
     try {
       const autoloadApp = this._createAutoloadAppFacade();
       await loadAutoload(this._autoload, autoloadApp);
-      await this._container
-        .get(AdapterLoader)
-        .preloadCtorsByRegisteredDatasources();
+      await this.getService(
+        AdapterLoader,
+      ).preloadCtorsByRegisteredDatasources();
       const plan = this._createBuildPlan();
       this._applyBuildPlan(plan);
       this._built = true;
+      await this._applicationHookRegistry.invokeHooks(
+        ApplicationHookType.AFTER_BUILD,
+        this,
+      );
       this._building = false;
       return this;
     } catch (error) {
       this._building = false;
+      this._built = false;
       this._buildPromise = undefined;
       throw error;
     }
@@ -1225,7 +548,17 @@ export class Application {
       defineResource: resourceDefinition =>
         this._defineResource(resourceDefinition),
       defineRoute: routeDefinition => this._defineRoute(routeDefinition),
+      defineStaticRoute: staticRouteDefinition =>
+        this._defineStaticRoute(staticRouteDefinition),
+      addHook: (type, hook) => this.addHook(type, hook),
       getRepository: modelName => this.getRepository(modelName),
+      getService: (ctor, ...args) => this.getService(ctor, ...args),
+      getRegisteredService: (ctor, ...args) =>
+        this.getRegisteredService(ctor, ...args),
+      hasService: ctor => this.hasService(ctor),
+      addService: (ctor, ...args) => this.addService(ctor, ...args),
+      useService: (ctor, ...args) => this.useService(ctor, ...args),
+      setService: (ctor, service) => this.setService(ctor, service),
     };
   }
 
@@ -1236,14 +569,14 @@ export class Application {
    * @private
    */
   _applyBuildPlan(plan) {
-    if (this._container.has(TrieRouterJsonSchema)) {
-      const validator = this._container.get(TrieRouterJsonSchema);
+    if (this.hasService(TrieRouterJsonSchema)) {
+      const validator = this.getService(TrieRouterJsonSchema);
       plan.schemas.forEach(schemaDef => {
         validator.defineSchema({$id: schemaDef.id, ...schemaDef.schema});
       });
     }
-    if (this._openApi.enabled && this._container.has(OADocumentBuilder)) {
-      const builder = this._container.get(OADocumentBuilder);
+    if (this._openApi.enabled && this.hasService(OADocumentBuilder)) {
+      const builder = this.getService(OADocumentBuilder);
       plan.openApiComponents.forEach(componentDef => {
         builder.defineSchemaComponent(componentDef.name, componentDef.schema);
       });
@@ -1262,7 +595,7 @@ export class Application {
   _createBuildPlan() {
     const modelInfos = this._createModelInfos();
     this._validateComponentNames(modelInfos);
-    const definitionRegistry = this._container.get(DefinitionRegistry);
+    const definitionRegistry = this.getService(DefinitionRegistry);
     this._validateModelResources(definitionRegistry);
     this._validateOperationReferences(definitionRegistry);
     const openApiData = this._createOpenApiComponents(modelInfos);
@@ -1296,9 +629,9 @@ export class Application {
    * @private
    */
   _createModelInfos() {
-    const definitionRegistry = this._container.get(DefinitionRegistry);
-    const modelUtils = this._container.get(ModelDefinitionUtils);
-    const generator = this._container.get(ResourceSchemaGenerator);
+    const definitionRegistry = this.getService(DefinitionRegistry);
+    const modelUtils = this.getService(ModelDefinitionUtils);
+    const generator = this.getService(ResourceSchemaGenerator);
     const modelInfos = [];
     for (const modelName of definitionRegistry.getModelNames()) {
       const modelDef = definitionRegistry.getModel(modelName);
@@ -1390,6 +723,7 @@ export class Application {
         modelDef,
         propsDef,
         pkName,
+        pkDataType,
         pkSchema,
         hidden,
         readOnly,
@@ -1471,12 +805,9 @@ export class Application {
     resources.forEach(resource => {
       const operationsDef = resource.operations || {};
       Object.entries(operationsDef).forEach(([operationName, operationDef]) => {
-        const operationLabel = resource.model
-          ? `${resource.model}.${operationName}`
-          : `${resource.path}.${operationName}`;
         validateOperationModelReferences(
           operationDef,
-          `operation ${operationLabel}`,
+          `operation ${this._getOperationLabel(resource, operationName)}`,
           definitionRegistry,
         );
       });
@@ -1570,15 +901,10 @@ export class Application {
     };
     for (const resource of this._resourceRegistry.getModelResources()) {
       const modelInfo = modelInfoByName.get(resource.model);
-      this._planModelResourceRoutes(
-        resource,
-        modelInfo,
-        registerRoute,
-        openApiData,
-      );
+      this._planResourceRoutes(resource, modelInfo, registerRoute, openApiData);
     }
     for (const resource of this._resourceRegistry.getCustomResources()) {
-      this._planCustomResourceRoutes(resource, registerRoute, openApiData);
+      this._planResourceRoutes(resource, undefined, registerRoute, openApiData);
     }
     this._routeDefinitions.forEach(routeDef => {
       this._planRoute(routeDef, registerRoute);
@@ -1590,20 +916,20 @@ export class Application {
    * Get effective operation names of a resource.
    *
    * @param {object} resource
-   * @param {string[]} builtinNames
+   * @param {string[]} builtInNames
    * @returns {string[]}
    * @private
    */
-  _getEffectiveOperationNames(resource, builtinNames) {
+  _getEffectiveOperationNames(resource, builtInNames) {
     const operationsDef = resource.operations || {};
     if (resource.expose !== undefined) {
       return Array.from(new Set(resource.expose));
     }
-    if (builtinNames.length > 0) {
+    if (builtInNames.length > 0) {
       return [
-        ...builtinNames,
+        ...builtInNames,
         ...Object.keys(operationsDef).filter(
-          name => !builtinNames.includes(name),
+          name => !builtInNames.includes(name),
         ),
       ];
     }
@@ -1624,6 +950,20 @@ export class Application {
   }
 
   /**
+   * Get operation label for error messages.
+   *
+   * @param {object} resource
+   * @param {string} operationName
+   * @returns {string}
+   * @private
+   */
+  _getOperationLabel(resource, operationName) {
+    return resource.model
+      ? `${resource.model}.${operationName}`
+      : `${resource.path}.${operationName}`;
+  }
+
+  /**
    * Create route meta.resource.
    *
    * @param {object} resource
@@ -1639,245 +979,80 @@ export class Application {
   }
 
   /**
-   * Plan model resource routes.
+   * Plan resource routes.
    *
    * @param {object} resource
-   * @param {object} modelInfo
+   * @param {object|undefined} modelInfo
    * @param {Function} registerRoute
    * @param {object} openApiData
    * @private
    */
-  _planModelResourceRoutes(resource, modelInfo, registerRoute, openApiData) {
+  _planResourceRoutes(resource, modelInfo, registerRoute, openApiData) {
     const operationsDef = resource.operations || {};
+    const builtInNames = modelInfo ? Object.keys(builtInOperations) : [];
     const operationNames = this._getEffectiveOperationNames(
       resource,
-      BUILTIN_OPERATION_NAMES,
+      builtInNames,
     );
     operationNames.forEach(operationName => {
+      let operationDef;
       if (Object.prototype.hasOwnProperty.call(operationsDef, operationName)) {
-        this._planCustomOperation(
-          resource,
-          operationName,
-          operationsDef[operationName],
-          registerRoute,
-          openApiData,
-        );
+        operationDef = operationsDef[operationName];
+      } else if (modelInfo) {
+        const createOperationDef = builtInOperations[operationName];
+        if (createOperationDef) {
+          operationDef = createOperationDef(modelInfo);
+        }
+      }
+      if (!operationDef) {
         return;
       }
-      const spec = BUILTIN_OPERATION_SPECS[operationName];
-      if (spec) {
-        this._planBuiltinOperation(
-          resource,
-          modelInfo,
-          operationName,
-          spec,
-          registerRoute,
-          openApiData,
-        );
-      }
+      const effectiveOperationDef = this._applyOperationOverride(
+        resource,
+        operationName,
+        operationDef,
+      );
+      this._planOperation(
+        resource,
+        operationName,
+        effectiveOperationDef,
+        registerRoute,
+        openApiData,
+      );
     });
   }
 
   /**
-   * Plan model-less resource routes.
+   * Apply a partial override to an operation declaration.
    *
    * @param {object} resource
-   * @param {Function} registerRoute
-   * @param {object} openApiData
-   * @private
-   */
-  _planCustomResourceRoutes(resource, registerRoute, openApiData) {
-    const operationsDef = resource.operations || {};
-    const operationNames = this._getEffectiveOperationNames(resource, []);
-    operationNames.forEach(operationName => {
-      if (Object.prototype.hasOwnProperty.call(operationsDef, operationName)) {
-        this._planCustomOperation(
-          resource,
-          operationName,
-          operationsDef[operationName],
-          registerRoute,
-          openApiData,
-        );
-      }
-    });
-  }
-
-  /**
-   * Create JSON Schema meta for a built-in operation.
-   *
-   * @param {object} modelInfo
-   * @param {object} spec
-   * @returns {object|undefined}
-   * @private
-   */
-  _createBuiltinJsonSchema(modelInfo, spec) {
-    const jsonSchema = {};
-    if (spec.hasId) {
-      jsonSchema.params = {
-        type: 'object',
-        properties: {id: cloneDeep(modelInfo.pkSchema)},
-        required: ['id'],
-      };
-    }
-    if (spec.queryFilter || spec.queryWhere) {
-      const properties = {};
-      if (spec.queryFilter) {
-        properties.filter = createFilterSchema();
-      }
-      if (spec.queryWhere) {
-        properties.where = createWhereSchema();
-      }
-      jsonSchema.query = {
-        type: 'object',
-        properties,
-      };
-    }
-    if (spec.body) {
-      jsonSchema.body = {$ref: getBuiltinBodyRefName(modelInfo, spec)};
-    }
-    return Object.keys(jsonSchema).length > 0 ? jsonSchema : undefined;
-  }
-
-  /**
-   * Create OpenAPI meta for a built-in operation.
-   *
-   * @param {object} modelInfo
    * @param {string} operationName
-   * @param {object} spec
-   * @param {string} routePath
+   * @param {object} operationDef
    * @returns {object}
    * @private
    */
-  _createBuiltinOpenApiOperation(modelInfo, operationName, spec, routePath) {
-    const parameters = [];
-    if (spec.hasId) {
-      parameters.push({
-        name: 'id',
-        in: 'path',
-        required: true,
-        schema: cloneDeep(modelInfo.pkSchema),
-      });
+  _applyOperationOverride(resource, operationName, operationDef) {
+    const overridesDef = resource.overrides;
+    if (
+      !overridesDef ||
+      !Object.prototype.hasOwnProperty.call(overridesDef, operationName)
+    ) {
+      return operationDef;
     }
-    if (spec.queryFilter) {
-      parameters.push(buildQueryParameter('filter', createFilterSchema()));
-    }
-    if (spec.queryWhere) {
-      parameters.push(buildQueryParameter('where', createWhereSchema()));
-    }
-    const responseStatus = spec.status === undefined ? 200 : spec.status;
-    const response = {description: getStatusDescription(responseStatus)};
-    if (spec.returns === 'model') {
-      response.content = {
-        'application/json': {schema: componentRef(modelInfo.name)},
-      };
-    } else if (spec.returns === 'array') {
-      response.content = {
-        'application/json': {
-          schema: {type: 'array', items: componentRef(modelInfo.name)},
-        },
-      };
-    } else if (spec.returns === 'count') {
-      response.content = {
-        'application/json': {schema: createCountResponseSchema()},
-      };
-    }
-    const responses = {[String(responseStatus)]: response};
-    if (spec.notFound) {
-      responses['404'] = {description: getStatusDescription(404)};
-    }
-    const openApi = {
-      tags: [modelInfo.name],
-      summary: `${spec.method} ${routePath}`,
-      responses,
+    const effectiveOperationDef = {
+      ...operationDef,
+      ...overridesDef[operationName],
     };
-    if (parameters.length > 0) {
-      openApi.parameters = parameters;
-    }
-    if (spec.body) {
-      openApi.requestBody = {
-        required: true,
-        content: {
-          'application/json': {
-            schema: componentRef(getBuiltinBodyRefName(modelInfo, spec)),
-          },
-        },
-      };
-    }
-    return openApi;
+    validateOperationDeclaration(
+      operationName,
+      effectiveOperationDef,
+      this.container,
+    );
+    return effectiveOperationDef;
   }
 
   /**
-   * Plan a built-in operation route.
-   *
-   * @param {object} resource
-   * @param {object} modelInfo
-   * @param {string} operationName
-   * @param {object} spec
-   * @param {Function} registerRoute
-   * @param {object} openApiData
-   * @private
-   */
-  _planBuiltinOperation(
-    resource,
-    modelInfo,
-    operationName,
-    spec,
-    registerRoute,
-    openApiData,
-  ) {
-    const relativePath = joinPaths(resource.path, spec.path);
-    const routePath = normalizePath(
-      applyBasePath(this._basePath, relativePath),
-    );
-    const handler = wrapHandlerWithStatus(
-      operations[operationName],
-      spec.status,
-    );
-    const meta = {resource: this._createResourceMeta(resource)};
-    const builtinJsonSchema = this._createBuiltinJsonSchema(modelInfo, spec);
-    if (builtinJsonSchema) {
-      meta.jsonSchema = builtinJsonSchema;
-    }
-    if (this._openApi.enabled) {
-      const openApi = this._createBuiltinOpenApiOperation(
-        modelInfo,
-        operationName,
-        spec,
-        routePath,
-      );
-      applyOpenApiOperationExamples(openApi, openApiData.resolveRef);
-      meta.openApi = openApi;
-    }
-    const bodyTree = spec.body
-      ? {type: 'model', model: modelInfo.name}
-      : undefined;
-    let returnsTree;
-    if (spec.returns === 'model') {
-      returnsTree = {type: 'model', model: modelInfo.name};
-    } else if (spec.returns === 'array') {
-      returnsTree = {
-        type: 'array',
-        items: {type: 'model', model: modelInfo.name},
-      };
-    }
-    const routeDef = {method: spec.method, path: routePath, handler, meta};
-    const removeReadOnly = createRemoveReadOnlyHook(bodyTree, undefined);
-    if (removeReadOnly) {
-      routeDef.preHandler = removeReadOnly;
-    }
-    const stripHidden = createStripHiddenHook(returnsTree);
-    if (stripHidden) {
-      routeDef.postHandler = stripHidden;
-    }
-    registerRoute(
-      routeDef,
-      `the operation ${operationName} of the resource ` +
-        `${this._getResourceLabel(resource)}`,
-    );
-  }
-
-  /**
-   * Create OpenAPI meta for a custom operation.
+   * Create OpenAPI meta for an operation.
    *
    * @param {object} resource
    * @param {string} method
@@ -1888,7 +1063,7 @@ export class Application {
    * @returns {object}
    * @private
    */
-  _createCustomOpenApiOperation(
+  _createOperationOpenApi(
     resource,
     method,
     routePath,
@@ -1962,7 +1137,35 @@ export class Application {
   }
 
   /**
-   * Plan a user operation route.
+   * Compile schemas of an operation declaration.
+   *
+   * @param {object} operationDef
+   * @param {string} declarationLabel
+   * @param {string} pathLabel
+   * @returns {object}
+   * @private
+   */
+  _compileOperationSchemas(operationDef, declarationLabel, pathLabel) {
+    const definitionRegistry = this.getService(DefinitionRegistry);
+    const generator = this.getService(ResourceSchemaGenerator);
+    const resolveReference = (reference, context) =>
+      resolveOperationModelReference(
+        reference,
+        context,
+        definitionRegistry,
+        declarationLabel,
+      );
+    const pathParamNames = extractPathParamNames(operationDef.path, pathLabel);
+    return compileOperationSchemas(
+      operationDef,
+      pathParamNames,
+      generator,
+      resolveReference,
+    );
+  }
+
+  /**
+   * Plan an operation route.
    *
    * @param {object} resource
    * @param {string} operationName
@@ -1971,7 +1174,7 @@ export class Application {
    * @param {object} openApiData
    * @private
    */
-  _planCustomOperation(
+  _planOperation(
     resource,
     operationName,
     operationDef,
@@ -1983,48 +1186,23 @@ export class Application {
     const routePath = normalizePath(
       applyBasePath(this._basePath, relativePath),
     );
-    const definitionRegistry = this._container.get(DefinitionRegistry);
-    const operationLabel = resource.model
-      ? `${resource.model}.${operationName}`
-      : `${resource.path}.${operationName}`;
-    const generator = this._container.get(ResourceSchemaGenerator);
-    const resolveReference = (reference, context) =>
-      resolveOperationModelReference(
-        reference,
-        context,
-        definitionRegistry,
-        `operation ${operationLabel}`,
-      );
-    const pathParamNames = extractPathParamNames(
-      operationDef.path,
-      `operation ${operationName}`,
-    );
-    const schemas = compileOperationSchemas(
+    const operationLabel = this._getOperationLabel(resource, operationName);
+    const schemas = this._compileOperationSchemas(
       operationDef,
-      pathParamNames,
-      generator,
-      resolveReference,
+      `operation ${operationLabel}`,
+      `operation ${operationName}`,
     );
     const handler = wrapHandlerWithStatus(
       operationDef.handler,
       operationDef.status,
     );
     const meta = {resource: this._createResourceMeta(resource)};
-    const jsonSchema = {};
-    if (schemas.paramsSchema) {
-      jsonSchema.params = schemas.paramsSchema;
-    }
-    if (schemas.querySchema) {
-      jsonSchema.query = schemas.querySchema;
-    }
-    if (schemas.bodySchema) {
-      jsonSchema.body = schemas.bodySchema;
-    }
-    if (Object.keys(jsonSchema).length > 0) {
+    const jsonSchema = createRouteJsonSchema(schemas);
+    if (jsonSchema) {
       meta.jsonSchema = jsonSchema;
     }
     if (this._openApi.enabled) {
-      meta.openApi = this._createCustomOpenApiOperation(
+      meta.openApi = this._createOperationOpenApi(
         resource,
         method,
         routePath,
@@ -2033,32 +1211,16 @@ export class Application {
         openApiData,
       );
     }
-    const routeDef = {method, path: routePath, handler, meta};
-    const preHandlers = [];
-    const removeReadOnly = createRemoveReadOnlyHook(
-      schemas.bodyTree,
-      schemas.queryTree,
-    );
-    if (removeReadOnly) {
-      preHandlers.push(removeReadOnly);
-    }
-    if (operationDef.preHandler !== undefined) {
-      preHandlers.push(...[operationDef.preHandler].flat());
-    }
-    if (preHandlers.length > 0) {
-      routeDef.preHandler = preHandlers;
-    }
-    const postHandlers = [];
-    if (operationDef.postHandler !== undefined) {
-      postHandlers.push(...[operationDef.postHandler].flat());
-    }
-    const stripHidden = createStripHiddenHook(schemas.returnsTree);
-    if (stripHidden) {
-      postHandlers.push(stripHidden);
-    }
-    if (postHandlers.length > 0) {
-      routeDef.postHandler = postHandlers;
-    }
+    const hooks = createRouteHooks({
+      removeReadOnly: createRemoveReadOnlyHook(
+        schemas.bodyTree,
+        schemas.queryTree,
+      ),
+      stripHidden: createStripHiddenHook(schemas.returnsTree),
+      preHandlers: [resource.preHandler, operationDef.preHandler],
+      postHandlers: [operationDef.postHandler, resource.postHandler],
+    });
+    const routeDef = {method, path: routePath, handler, meta, ...hooks};
     registerRoute(
       routeDef,
       `the operation ${operationName} of the resource ` +
@@ -2088,46 +1250,28 @@ export class Application {
     const method = routeDef.method.toUpperCase();
     const routePath = normalizePath(routeDef.path);
     const routeLabel = this._getRouteLabel(routeDef);
-    const definitionRegistry = this._container.get(DefinitionRegistry);
-    const generator = this._container.get(ResourceSchemaGenerator);
-    const resolveReference = (reference, context) =>
-      resolveOperationModelReference(
-        reference,
-        context,
-        definitionRegistry,
-        routeLabel,
-      );
-    const pathParamNames = extractPathParamNames(routeDef.path, routeLabel);
-    const schemas = compileOperationSchemas(
+    const schemas = this._compileOperationSchemas(
       routeDef,
-      pathParamNames,
-      generator,
-      resolveReference,
+      routeLabel,
+      routeLabel,
     );
+    const jsonSchema = createRouteJsonSchema(schemas);
+    const hooks = createRouteHooks({
+      removeReadOnly: createRemoveReadOnlyHook(
+        schemas.bodyTree,
+        schemas.queryTree,
+      ),
+      preHandlers: [routeDef.preHandler],
+      postHandlers: [routeDef.postHandler],
+    });
     const plannedRouteDef = {
       method,
       path: routePath,
       handler: routeDef.handler,
+      ...hooks,
     };
-    const jsonSchema = {};
-    if (schemas.paramsSchema) {
-      jsonSchema.params = schemas.paramsSchema;
-    }
-    if (schemas.querySchema) {
-      jsonSchema.query = schemas.querySchema;
-    }
-    if (schemas.bodySchema) {
-      jsonSchema.body = schemas.bodySchema;
-    }
-    if (Object.keys(jsonSchema).length > 0) {
+    if (jsonSchema) {
       plannedRouteDef.meta = {jsonSchema};
-    }
-    const removeReadOnly = createRemoveReadOnlyHook(
-      schemas.bodyTree,
-      schemas.queryTree,
-    );
-    if (removeReadOnly) {
-      plannedRouteDef.preHandler = [removeReadOnly];
     }
     registerRoute(plannedRouteDef, 'the route declared by defineRoute');
   }

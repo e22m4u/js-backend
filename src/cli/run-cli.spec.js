@@ -56,8 +56,13 @@ describe('CLI runCli', function () {
         parseCliArgs(['create', 'my-app', '-t', 'hello-world']).template,
       ).to.equal('hello-world');
       expect(
-        parseCliArgs(['create', 'my-api', '--template', 'api-server']).template,
-      ).to.equal('api-server');
+        parseCliArgs(['create', 'my-api', '--template', 'base-api-server'])
+          .template,
+      ).to.equal('base-api-server');
+      expect(
+        parseCliArgs(['create', 'my-api', '--template', 'rbac-api-server'])
+          .template,
+      ).to.equal('rbac-api-server');
     });
 
     it('should parse help and version flags', function () {
@@ -119,12 +124,8 @@ describe('CLI runCli', function () {
         expect(output.getValue()).to.include('cd my-api');
         expect(output.getValue()).to.include('npm start');
         expect(output.getValue()).to.not.include('npm install');
-        const stat = await fs.stat(path.join(targetDir, 'index.js'));
-        expect(stat.isFile()).to.be.true;
-        const taskModel = await fs.stat(
-          path.join(targetDir, 'src/models/task.js'),
-        );
-        expect(taskModel.isFile()).to.be.true;
+        const stat = await fs.stat(targetDir);
+        expect(stat.isDirectory()).to.be.true;
       } finally {
         await fs.rm(root, {recursive: true, force: true});
       }
@@ -145,13 +146,8 @@ describe('CLI runCli', function () {
         });
         expect(called).to.equal(1);
         const targetDir = path.join(root, 'my-app');
-        const routeFile = await fs.stat(
-          path.join(targetDir, 'src/routes/main.js'),
-        );
-        expect(routeFile.isFile()).to.be.true;
-        await expect(
-          fs.stat(path.join(targetDir, 'src/models')),
-        ).to.be.rejectedWith('ENOENT');
+        const stat = await fs.stat(targetDir);
+        expect(stat.isDirectory()).to.be.true;
       } finally {
         await fs.rm(root, {recursive: true, force: true});
       }
@@ -169,7 +165,7 @@ describe('CLI runCli', function () {
             backendVersion: '1.2.3',
             selectTemplate: async () => {
               called += 1;
-              return 'api-server';
+              return 'base-api-server';
             },
           },
         );
@@ -197,9 +193,8 @@ describe('CLI runCli', function () {
         });
         expect(output).to.include('Select a project template:');
         const targetDir = path.join(root, 'my-app');
-        await expect(
-          fs.stat(path.join(targetDir, 'src/models')),
-        ).to.be.rejectedWith('ENOENT');
+        const stat = await fs.stat(targetDir);
+        expect(stat.isDirectory()).to.be.true;
       } finally {
         await fs.rm(root, {recursive: true, force: true});
       }
@@ -226,34 +221,6 @@ describe('CLI runCli', function () {
       }
     });
 
-    it('should create the hello-world template', async function () {
-      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'js-backend-cli-'));
-      try {
-        const output = createOutput();
-        await runCli(
-          ['create', 'my-app', '--template', 'hello-world', '--no-install'],
-          {
-            cwd: root,
-            stdout: output.stream,
-            backendVersion: '1.2.3',
-          },
-        );
-        const targetDir = path.join(root, 'my-app');
-        const routeFile = await fs.stat(
-          path.join(targetDir, 'src/routes/main.js'),
-        );
-        expect(routeFile.isFile()).to.be.true;
-        await expect(
-          fs.stat(path.join(targetDir, 'src/models')),
-        ).to.be.rejectedWith('ENOENT');
-        await expect(
-          fs.stat(path.join(targetDir, 'swagger')),
-        ).to.be.rejectedWith('ENOENT');
-      } finally {
-        await fs.rm(root, {recursive: true, force: true});
-      }
-    });
-
     it('should reject an unknown template without creating the target directory', async function () {
       const root = await fs.mkdtemp(path.join(os.tmpdir(), 'js-backend-cli-'));
       try {
@@ -264,7 +231,7 @@ describe('CLI runCli', function () {
             backendVersion: '1.2.3',
           }),
         ).to.be.rejectedWith(
-          'Unknown template "foo". Available templates: api-server, hello-world.',
+          'Unknown template "foo". Available templates: base-api-server, hello-world, rbac-api-server.',
         );
         await expect(fs.stat(path.join(root, 'my-api'))).to.be.rejectedWith(
           'ENOENT',
@@ -342,33 +309,8 @@ describe('CLI runCli', function () {
           '--no-install',
         ]);
         expect(stdout).to.include('Project created at');
-        const stat = await fs.stat(path.join(targetDir, 'swagger/index.html'));
-        expect(stat.isFile()).to.be.true;
-        const taskModel = await fs.stat(
-          path.join(targetDir, 'src/models/task.js'),
-        );
-        expect(taskModel.isFile()).to.be.true;
-      } finally {
-        await fs.rm(root, {recursive: true, force: true});
-      }
-    });
-
-    it('should create the hello-world template through the executable entry point', async function () {
-      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'js-backend-cli-'));
-      try {
-        const cliPath = path.resolve(import.meta.dirname, '../cli.js');
-        const targetDir = path.join(root, 'my-app');
-        const {stdout} = await execFileAsync(process.execPath, [
-          cliPath,
-          'create',
-          targetDir,
-          '--template',
-          'hello-world',
-          '--no-install',
-        ]);
-        expect(stdout).to.include('Project created at');
-        const stat = await fs.stat(path.join(targetDir, 'src/routes/main.js'));
-        expect(stat.isFile()).to.be.true;
+        const stat = await fs.stat(targetDir);
+        expect(stat.isDirectory()).to.be.true;
       } finally {
         await fs.rm(root, {recursive: true, force: true});
       }

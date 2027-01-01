@@ -31,9 +31,33 @@ describe('CLI promptTemplate', function () {
       input: streams.input,
       output: streams.output,
     });
-    expect(template).to.equal('api-server');
-    expect(streams.getOutput()).to.include('1) api-server (default)');
-    expect(streams.getOutput()).to.include('2) hello-world');
+    expect(template).to.equal('base-api-server');
+    expect(streams.getOutput()).to.include(
+      '1) base-api-server (default) - Basic REST API server with a Task resource and Swagger UI',
+    );
+    expect(streams.getOutput()).to.include(
+      '2) hello-world - Minimal web server with a single route',
+    );
+    expect(streams.getOutput()).to.include(
+      '3) rbac-api-server - REST API server with users, roles, authentication and RBAC',
+    );
+  });
+
+  it('should render descriptions for custom templates', async function () {
+    const streams = createStreams();
+    streams.input.end('1\n');
+    const template = await promptTemplate({
+      input: streams.input,
+      output: streams.output,
+      templates: ['custom', 'minimal'],
+      descriptions: {custom: 'Custom template', minimal: 'Minimal template'},
+      defaultTemplate: 'minimal',
+    });
+    expect(template).to.equal('custom');
+    expect(streams.getOutput()).to.include('1) custom - Custom template');
+    expect(streams.getOutput()).to.include(
+      '2) minimal (default) - Minimal template',
+    );
   });
 
   it('should select a template by number', async function () {
@@ -44,6 +68,16 @@ describe('CLI promptTemplate', function () {
       output: streams.output,
     });
     expect(template).to.equal('hello-world');
+  });
+
+  it('should select the rbac-api-server template by number', async function () {
+    const streams = createStreams();
+    streams.input.end('3\n');
+    const template = await promptTemplate({
+      input: streams.input,
+      output: streams.output,
+    });
+    expect(template).to.equal('rbac-api-server');
   });
 
   it('should select a template by name', async function () {

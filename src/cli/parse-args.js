@@ -10,18 +10,19 @@ export const HELP_TEXT = `Usage:
 
 Options:
   -f, --force            allow writing to a non-empty directory
-  -t, --template <name>  project template: api-server, hello-world
+  -t, --template <name>  project template: base-api-server, hello-world, rbac-api-server
       --no-install       skip dependency installation
   -h, --help             show this help
   -v, --version          show the package version
 
 If --template is omitted in an interactive terminal, CLI prompts to choose
-a template. Otherwise, "api-server" is used by default.
+a template. Otherwise, "base-api-server" is used by default.
 
 Examples:
   js-backend create my-api
-  js-backend create my-api --template api-server
+  js-backend create my-api --template base-api-server
   js-backend create my-app --template hello-world
+  js-backend create my-api --template rbac-api-server
   js-backend create my-api --no-install
   js-backend create my-api --force
 `;

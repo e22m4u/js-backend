@@ -1,5 +1,5 @@
-import {DatabaseSchema, InvalidArgumentError} from '@e22m4u/js-repository';
 import {NotFoundError} from '../errors/not-found-error.js';
+import {DatabaseSchema, InvalidArgumentError} from '@e22m4u/js-repository';
 
 /**
  * Получить имя модели из контекста запроса.

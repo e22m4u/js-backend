@@ -1,7 +1,9 @@
+import {Service} from '@e22m4u/js-service';
+
 /**
  * Реестр REST-ресурсов.
  */
-export class ResourceRegistry {
+export class ResourceRegistry extends Service {
   /**
    * Model resources by model name.
    *

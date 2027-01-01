@@ -6,7 +6,7 @@ import path from 'node:path';
  *
  * @type {string}
  */
-export const DEFAULT_TEMPLATE = 'api-server';
+export const DEFAULT_TEMPLATE = 'base-api-server';
 
 /**
  * Каталоги шаблонов проектов.
@@ -14,10 +14,17 @@ export const DEFAULT_TEMPLATE = 'api-server';
  * @type {Record<string, string>}
  */
 export const TEMPLATE_DIRS = {
-  'api-server': path.resolve(import.meta.dirname, '../../templates/api-server'),
+  'base-api-server': path.resolve(
+    import.meta.dirname,
+    '../../templates/base-api-server',
+  ),
   'hello-world': path.resolve(
     import.meta.dirname,
     '../../templates/hello-world',
+  ),
+  'rbac-api-server': path.resolve(
+    import.meta.dirname,
+    '../../templates/rbac-api-server',
   ),
 };
 
@@ -27,6 +34,19 @@ export const TEMPLATE_DIRS = {
  * @type {string[]}
  */
 export const TEMPLATE_NAMES = Object.keys(TEMPLATE_DIRS);
+
+/**
+ * Описания доступных шаблонов проектов.
+ *
+ * @type {Record<string, string>}
+ */
+export const TEMPLATE_DESCRIPTIONS = {
+  'base-api-server':
+    'Basic REST API server with a Task resource and Swagger UI',
+  'hello-world': 'Minimal web server with a single route',
+  'rbac-api-server':
+    'REST API server with users, roles, authentication and RBAC',
+};
 
 /**
  * Получить каталог шаблона по имени.

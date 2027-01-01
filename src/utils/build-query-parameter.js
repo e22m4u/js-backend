@@ -18,7 +18,7 @@ function isJsonContentSchema(schema) {
  * Сформировать OpenAPI-параметр query.
  *
  * Скалярные значения описываются через "schema", а объекты, массивы и
- * ссылки на модели — через "content['application/json'].schema".
+ * ссылки на модели - через "content['application/json'].schema".
  *
  * @param {string} name
  * @param {object} schema

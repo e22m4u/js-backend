@@ -9,6 +9,7 @@ import {InvalidArgumentError} from '@e22m4u/js-repository';
  * @type {string[]}
  */
 export const AUTOLOAD_SUBDIRS = [
+  'boot',
   'datasources',
   'models',
   'resources',

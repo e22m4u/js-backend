@@ -1,8 +1,11 @@
+import {DataType} from '@e22m4u/js-repository';
+import {FILTER_CLAUSE_MODEL_NAME} from '../models/filter-clause.js';
+
 import {
+  mapNotFoundError,
   getFilterFromContext,
   getModelNameFromContext,
   getRepositoryFromContext,
-  mapNotFoundError,
 } from './context-helpers.js';
 
 /**
@@ -24,4 +27,29 @@ export async function replaceById(ctx) {
   } catch (error) {
     throw mapNotFoundError(error, modelName, id);
   }
+}
+
+/**
+ * Создать декларацию операции replaceById.
+ *
+ * @param {object} modelInfo
+ * @returns {object}
+ */
+export function replaceByIdOperation(modelInfo) {
+  return {
+    method: 'PUT',
+    path: '/:id',
+    params: {
+      id: {type: modelInfo.pkDataType},
+    },
+    query: {
+      filter: {
+        type: DataType.OBJECT,
+        model: FILTER_CLAUSE_MODEL_NAME,
+      },
+    },
+    body: modelInfo.name,
+    returns: modelInfo.name,
+    handler: replaceById,
+  };
 }

@@ -1,9 +1,10 @@
+import {NotFoundError} from '../errors/not-found-error.js';
+
 import {
+  mapNotFoundError,
   getModelNameFromContext,
   getRepositoryFromContext,
-  mapNotFoundError,
 } from './context-helpers.js';
-import {NotFoundError} from '../errors/not-found-error.js';
 
 /**
  * Удалить запись модели по идентификатору.
@@ -27,4 +28,22 @@ export async function deleteById(ctx) {
     );
   }
   return undefined;
+}
+
+/**
+ * Создать декларацию операции deleteById.
+ *
+ * @param {object} modelInfo
+ * @returns {object}
+ */
+export function deleteByIdOperation(modelInfo) {
+  return {
+    method: 'DELETE',
+    path: '/:id',
+    params: {
+      id: {type: modelInfo.pkDataType},
+    },
+    status: 204,
+    handler: deleteById,
+  };
 }

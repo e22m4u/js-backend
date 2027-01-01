@@ -1,12 +1,11 @@
 import http from 'node:http';
 import path from 'node:path';
 import {Application} from '@e22m4u/js-backend';
-import {HttpStaticRouter} from '@e22m4u/js-http-static-router';
-import getSwaggerUiPath from 'swagger-ui-dist/absolute-path.js';
 import packageJson from './package.json' with {type: 'json'};
 
 const app = new Application({
   basePath: '/api',
+  staticBaseDir: import.meta.dirname,
   openApi: {
     path: '/openapi.json',
     info: {
@@ -19,24 +18,7 @@ const app = new Application({
 
 await app.build();
 
-const staticRouter = new HttpStaticRouter();
-
-staticRouter.defineRoute({
-  remotePath: '/docs',
-  resourcePath: path.join(import.meta.dirname, 'swagger/index.html'),
-});
-
-staticRouter.defineRoute({
-  remotePath: '/docs/assets',
-  resourcePath: getSwaggerUiPath(),
-});
-
-const server = http.createServer(async (req, res) => {
-  const fileSent = await staticRouter.handleRequest(req, res);
-  if (!fileSent) {
-    await app.handleRequest(req, res);
-  }
-});
+const server = http.createServer(app.handleRequest);
 
 const host = process.env['HOST'] || 'localhost';
 const port = Number(process.env['PORT']) || 3000;

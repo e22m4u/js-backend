@@ -1,6 +1,10 @@
 import readline from 'node:readline/promises';
 
-import {DEFAULT_TEMPLATE, TEMPLATE_NAMES} from './create-project.js';
+import {
+  DEFAULT_TEMPLATE,
+  TEMPLATE_DESCRIPTIONS,
+  TEMPLATE_NAMES,
+} from './create-project.js';
 
 /**
  * Интерактивно запросить выбор шаблона проекта.
@@ -9,6 +13,7 @@ import {DEFAULT_TEMPLATE, TEMPLATE_NAMES} from './create-project.js';
  * @param {import('node:stream').Readable} [options.input]
  * @param {import('node:stream').Writable} [options.output]
  * @param {string[]} [options.templates]
+ * @param {Record<string, string>} [options.descriptions]
  * @param {string} [options.defaultTemplate]
  * @returns {Promise<string>}
  */
@@ -16,6 +21,7 @@ export async function promptTemplate(options = {}) {
   const input = options.input ?? process.stdin;
   const output = options.output ?? process.stdout;
   const templates = options.templates ?? TEMPLATE_NAMES;
+  const descriptions = options.descriptions ?? TEMPLATE_DESCRIPTIONS;
   const defaultTemplate = options.defaultTemplate ?? DEFAULT_TEMPLATE;
   const foundIndex = templates.indexOf(defaultTemplate);
   const defaultIndex = foundIndex >= 0 ? foundIndex : 0;
@@ -29,7 +35,9 @@ export async function promptTemplate(options = {}) {
     output.write('Select a project template:\n');
     templates.forEach((name, index) => {
       const suffix = index === defaultIndex ? ' (default)' : '';
-      output.write(`  ${index + 1}) ${name}${suffix}\n`);
+      const description = descriptions[name];
+      const descriptionText = description ? ` - ${description}` : '';
+      output.write(`  ${index + 1}) ${name}${suffix}${descriptionText}\n`);
     });
     output.write(`Enter choice [${defaultIndex + 1}]: `);
 

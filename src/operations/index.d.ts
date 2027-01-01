@@ -1,6 +1,6 @@
 import {RequestContext} from '@e22m4u/js-trie-router';
 
-export type BuiltinOperations = {
+export type BuiltInOperations = {
   find: (ctx: RequestContext) => Promise<any>;
   findById: (ctx: RequestContext) => Promise<any>;
   count: (ctx: RequestContext) => Promise<{count: number}>;
@@ -10,4 +10,4 @@ export type BuiltinOperations = {
   deleteById: (ctx: RequestContext) => Promise<undefined>;
 };
 
-export declare const operations: BuiltinOperations;
+export declare const operations: BuiltInOperations;

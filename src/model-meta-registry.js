@@ -1,3 +1,4 @@
+import {Service} from '@e22m4u/js-service';
 import {cloneDeep, InvalidArgumentError} from '@e22m4u/js-repository';
 
 /**
@@ -50,7 +51,7 @@ export function normalizePropertyList(modelName, optionName, value) {
 /**
  * Реестр метаданных моделей: hidden/readOnly.
  */
-export class ModelMetaRegistry {
+export class ModelMetaRegistry extends Service {
   /**
    * Metadata by model name.
    *

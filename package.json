@@ -43,8 +43,10 @@
   },
   "dependencies": {
     "@e22m4u/js-autoload": "~0.0.4",
+    "@e22m4u/js-http-static-router": "~0.3.0",
     "@e22m4u/js-repository": "~0.9.0",
     "@e22m4u/js-repository-json-schema": "~0.1.0",
+    "@e22m4u/js-service": "~0.6.3",
     "@e22m4u/js-trie-router": "~0.8.2",
     "@e22m4u/js-trie-router-json-schema": "~0.1.2",
     "@e22m4u/js-trie-router-openapi": "~0.1.2"

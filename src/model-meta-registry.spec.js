@@ -1,5 +1,6 @@
 import {expect} from 'chai';
 import {InvalidArgumentError} from '@e22m4u/js-repository';
+
 import {
   ModelMetaRegistry,
   normalizePropertyList,

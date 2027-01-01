@@ -1,14 +1,13 @@
 import {isPlainObject} from '../utils/is-plain-object.js';
 import {validatePathOption} from '../utils/validate-path-option.js';
+import {validateHooksOption} from '../utils/validate-hooks-option.js';
 import {extractPathParamNames} from './extract-path-param-names.js';
 
 import {InvalidArgumentError} from '@e22m4u/js-repository';
 
-import {
-  OPERATION_HTTP_METHODS,
-  validatePropertyMap,
-  validateRootDeclaration,
-} from './validate-operation-declaration.js';
+import {validatePropertyMap} from './validate-property-map.js';
+import {validateRootDeclaration} from './validate-root-declaration.js';
+import {OPERATION_HTTP_METHODS} from './operation-declaration-constants.js';
 
 /**
  * Допустимые опции декларации маршрута.
@@ -21,6 +20,8 @@ const ROUTE_OPTION_NAMES = [
   'params',
   'query',
   'body',
+  'preHandler',
+  'postHandler',
   'handler',
 ];
 
@@ -78,6 +79,16 @@ export function validateRouteDeclaration(
       routeDefinition.handler,
     );
   }
+  validateHooksOption(
+    routeDefinition.preHandler,
+    'preHandler',
+    declarationLabel,
+  );
+  validateHooksOption(
+    routeDefinition.postHandler,
+    'postHandler',
+    declarationLabel,
+  );
   if (
     routeDefinition.params !== undefined &&
     !isPlainObject(routeDefinition.params)
