@@ -109,6 +109,27 @@ export function applyOpenApiOperationExamples(openApi, resolveRef) {
 }
 
 /**
+ * Наложить пользовательские OpenAPI-метаданные на сгенерированную операцию.
+ *
+ * Значение `true` оставляет сгенерированное описание без изменений,
+ * `false` исключает операцию из документа, а объект поверхностно
+ * переопределяет его поля (приоритет у пользователя).
+ *
+ * @param {object} operation
+ * @param {boolean|object|undefined} override
+ * @returns {object|undefined}
+ */
+export function applyOpenApiOperationOverride(operation, override) {
+  if (override === undefined || override === true) {
+    return operation;
+  }
+  if (override === false) {
+    return undefined;
+  }
+  return {...operation, ...cloneDeep(override)};
+}
+
+/**
  * Получить описание HTTP-статуса.
  *
  * @param {number} statusCode

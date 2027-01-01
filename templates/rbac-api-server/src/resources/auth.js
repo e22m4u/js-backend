@@ -12,7 +12,9 @@ export default app => {
       login: {
         method: 'POST',
         path: '/login',
-        description: 'Authenticates a user and issues an access token.',
+        openApi: {
+          description: 'Authenticates a user and issues an access token.',
+        },
         body: {
           username: {type: DataType.STRING, required: true},
           password: {type: DataType.STRING, required: true},
@@ -36,7 +38,7 @@ export default app => {
       me: {
         method: 'GET',
         path: '/me',
-        description: 'Returns the currently authenticated user.',
+        openApi: {description: 'Returns the currently authenticated user.'},
         returns: 'user',
         preHandler: requireAuth,
         handler: ctx => ctx.state.user,
@@ -44,7 +46,7 @@ export default app => {
       logout: {
         method: 'POST',
         path: '/logout',
-        description: 'Revokes the current access token.',
+        openApi: {description: 'Revokes the current access token.'},
         status: 204,
         preHandler: requireAuth,
         handler: async ctx => {

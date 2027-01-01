@@ -1,9 +1,10 @@
 import {InvalidArgumentError} from '@e22m4u/js-repository';
 
 import {isPlainObject} from '../utils/is-plain-object.js';
-import {validateHooksOption} from '../utils/validate-hooks-option.js';
 import {validatePropertyMap} from './validate-property-map.js';
+import {validateHooksOption} from '../utils/validate-hooks-option.js';
 import {validateRootDeclaration} from './validate-root-declaration.js';
+import {validateOpenApiOption} from '../utils/validate-openapi-option.js';
 
 /**
  * Проверить необязательные поля декларации операции.
@@ -62,16 +63,6 @@ export function validateOperationOptionalOptions(
       operationDef.query,
     );
   }
-  if (
-    operationDef.description !== undefined &&
-    typeof operationDef.description !== 'string'
-  ) {
-    throw new InvalidArgumentError(
-      'Option "description" of the %v must be a String, but %v was given.',
-      declarationLabel,
-      operationDef.description,
-    );
-  }
   if (operationDef.params !== undefined) {
     validatePropertyMap(
       operationDef.params,
@@ -101,4 +92,5 @@ export function validateOperationOptionalOptions(
   }
   validateRootDeclaration(operationDef.body, 'body', declarationLabel);
   validateRootDeclaration(operationDef.returns, 'returns', declarationLabel);
+  validateOpenApiOption(operationDef.openApi, 'openApi', declarationLabel);
 }

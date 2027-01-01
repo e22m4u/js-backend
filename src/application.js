@@ -7,6 +7,7 @@ import {Service, isServiceContainer} from '@e22m4u/js-service';
 import {buildEmptyExample} from './utils/build-empty-example.js';
 import {loadAutoload, validateAutoloadOption} from './autoload.js';
 import {buildQueryParameter} from './utils/build-query-parameter.js';
+import {validateStaticRouteDeclaration} from './utils/validate-static-route-declaration.js';
 import {builtInOperations} from './operations/built-in-operations.js';
 import {TrieRouterJsonSchema} from '@e22m4u/js-trie-router-json-schema';
 import {createRouteHooks} from './operation-helpers/create-route-hooks.js';
@@ -30,12 +31,15 @@ import {
   normalizeHooksOption,
   normalizeOpenApiOption,
   normalizeBasePathOption,
+  normalizeIgnoredMediaTypesOption,
+  normalizeRequestBodyBytesLimitOption,
 } from './application-helpers/normalize-option-helpers.js';
 
 import {
   getStatusDescription,
   createOpenApiSchemaCopy,
   applyOpenApiOperationExamples,
+  applyOpenApiOperationOverride,
 } from './application-helpers/openapi-helpers.js';
 
 import {
@@ -227,6 +231,12 @@ export class Application extends Service {
       'postHandler',
     );
     validateAutoloadOption(options.autoload);
+    const requestBodyBytesLimit = normalizeRequestBodyBytesLimitOption(
+      options.requestBodyBytesLimit,
+    );
+    const ignoredMediaTypes = normalizeIgnoredMediaTypesOption(
+      options.ignoredMediaTypes,
+    );
 
     // иначе `app.getService(Application)` создаст
     // второй экземпляр вместо возврата текущего
@@ -236,7 +246,10 @@ export class Application extends Service {
     this._openApi = openApi;
     this._autoload = options.autoload;
 
-    this._router = this.getService(TrieRouter);
+    this._router = this.getService(TrieRouter, {
+      requestBodyBytesLimit,
+      ignoredMediaTypes,
+    });
     this._databaseSchema = this.getService(DatabaseSchema);
     this._modelMetaRegistry = this.getService(ModelMetaRegistry);
     this._resourceRegistry = this.getService(ResourceRegistry);
@@ -488,6 +501,7 @@ export class Application extends Service {
    * @private
    */
   _defineStaticRoute(staticRouteDefinition) {
+    validateStaticRouteDeclaration(staticRouteDefinition);
     this.getService(HttpStaticRouter).defineRoute(staticRouteDefinition);
     return this;
   }
@@ -912,7 +926,7 @@ export class Application extends Service {
       this._planResourceRoutes(resource, undefined, registerRoute, openApiData);
     }
     this._routeDefinitions.forEach(routeDef => {
-      this._planRoute(routeDef, registerRoute);
+      this._planRoute(routeDef, registerRoute, openApiData);
     });
     return routeDefs;
   }
@@ -1059,7 +1073,7 @@ export class Application extends Service {
   /**
    * Create OpenAPI meta for an operation.
    *
-   * @param {object} resource
+   * @param {object|undefined} resource
    * @param {string} method
    * @param {string} routePath
    * @param {object} operationDef
@@ -1086,14 +1100,12 @@ export class Application extends Service {
         },
       };
     }
-    const openApi = {
-      tags: [resource.model || resource.path],
-      summary: `${method} ${routePath}`,
-      responses: {[String(status)]: response},
-    };
-    if (operationDef.description !== undefined) {
-      openApi.description = operationDef.description;
+    const openApi = {};
+    if (resource) {
+      openApi.tags = [resource.model || resource.path];
     }
+    openApi.summary = `${method} ${routePath}`;
+    openApi.responses = {[String(status)]: response};
     const parameters = [];
     if (schemas.paramsSchema) {
       Object.entries(schemas.paramsSchema.properties).forEach(
@@ -1207,7 +1219,7 @@ export class Application extends Service {
       meta.jsonSchema = jsonSchema;
     }
     if (this._openApi.enabled) {
-      meta.openApi = this._createOperationOpenApi(
+      const baseOpenApi = this._createOperationOpenApi(
         resource,
         method,
         routePath,
@@ -1215,6 +1227,13 @@ export class Application extends Service {
         schemas,
         openApiData,
       );
+      const operationOpenApi = applyOpenApiOperationOverride(
+        baseOpenApi,
+        operationDef.openApi,
+      );
+      if (operationOpenApi !== undefined) {
+        meta.openApi = operationOpenApi;
+      }
     }
     const hooks = createRouteHooks({
       removeReadOnly: createRemoveReadOnlyHook(
@@ -1249,9 +1268,10 @@ export class Application extends Service {
    *
    * @param {object} routeDef
    * @param {Function} registerRoute
+   * @param {object} openApiData
    * @private
    */
-  _planRoute(routeDef, registerRoute) {
+  _planRoute(routeDef, registerRoute, openApiData) {
     const method = routeDef.method.toUpperCase();
     const routePath = normalizePath(routeDef.path);
     const routeLabel = this._getRouteLabel(routeDef);
@@ -1275,8 +1295,33 @@ export class Application extends Service {
       handler: routeDef.handler,
       ...hooks,
     };
+    const meta = {};
     if (jsonSchema) {
-      plannedRouteDef.meta = {jsonSchema};
+      meta.jsonSchema = jsonSchema;
+    }
+    if (
+      this._openApi.enabled &&
+      routeDef.openApi !== undefined &&
+      routeDef.openApi !== false
+    ) {
+      const baseOpenApi = this._createOperationOpenApi(
+        undefined,
+        method,
+        routePath,
+        routeDef,
+        schemas,
+        openApiData,
+      );
+      const routeOpenApi = applyOpenApiOperationOverride(
+        baseOpenApi,
+        routeDef.openApi,
+      );
+      if (routeOpenApi !== undefined) {
+        meta.openApi = routeOpenApi;
+      }
+    }
+    if (Object.keys(meta).length > 0) {
+      plannedRouteDef.meta = meta;
     }
     registerRoute(plannedRouteDef, 'the route declared by defineRoute');
   }

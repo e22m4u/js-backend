@@ -23,11 +23,16 @@ export type OperationDeclaration = {
   method: string;
   path: string;
   status?: number;
-  description?: string;
   params?: Record<string, unknown>;
   query?: Record<string, unknown>;
   body?: unknown;
   returns?: unknown;
+  /**
+   * OpenAPI metadata of the operation: `false` excludes it from the document,
+   * an Object is shallowly merged over the generated operation description
+   * (`true` is equal to the default generated description).
+   */
+  openApi?: boolean | Record<string, unknown>;
   preHandler?: OperationHook | OperationHook[];
   postHandler?: OperationHook | OperationHook[];
   handler: (ctx: RequestContext) => any;
@@ -41,6 +46,12 @@ export type RouteDeclaration = {
   params?: Record<string, unknown>;
   query?: Record<string, unknown>;
   body?: unknown;
+  /**
+   * OpenAPI metadata of the route: without this option the route is not
+   * included in the document, `true` includes the generated description,
+   * an Object is shallowly merged over it, `false` excludes the route.
+   */
+  openApi?: boolean | Record<string, unknown>;
   preHandler?: OperationHook | OperationHook[];
   postHandler?: OperationHook | OperationHook[];
   handler: (ctx: RequestContext) => any;

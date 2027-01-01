@@ -3,6 +3,7 @@ import {expect} from 'chai';
 import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import {TrieRouterOptions} from '@e22m4u/js-trie-router';
 import {TrieRouterJsonSchema} from '@e22m4u/js-trie-router-json-schema';
 
 import {
@@ -328,6 +329,169 @@ describe('Application', function () {
         const body = await response.json();
         expect(body.error.message).to.include('not built');
       });
+    });
+  });
+
+  describe('request body options', function () {
+    const LARGE_BODY = JSON.stringify({name: 'a'.repeat(600 * 1024)});
+
+    it('should limit the request body to 512 KB by default', async function () {
+      const app = createBasicUserApp();
+      await app.build();
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/users`, {
+          method: 'POST',
+          headers: {'content-type': 'application/json'},
+          body: LARGE_BODY,
+        });
+        expect(response.status).to.equal(413);
+        const body = await response.json();
+        expect(body.error.message).to.include(
+          'Request body limit is 524288 bytes',
+        );
+      });
+    });
+
+    it('should apply a custom request body limit', async function () {
+      const app = createBasicUserApp({requestBodyBytesLimit: 1024});
+      await app.build();
+      await withServer(app, async base => {
+        const tooLarge = await fetch(`${base}/users`, {
+          method: 'POST',
+          headers: {'content-type': 'application/json'},
+          body: JSON.stringify({name: 'a'.repeat(2048)}),
+        });
+        expect(tooLarge.status).to.equal(413);
+        expect((await tooLarge.json()).error.message).to.include(
+          'Request body limit is 1024 bytes',
+        );
+        const accepted = await fetch(`${base}/users`, {
+          method: 'POST',
+          headers: {'content-type': 'application/json'},
+          body: JSON.stringify({name: 'John'}),
+        });
+        expect(accepted.status).to.equal(201);
+      });
+    });
+
+    it('should disable the request body limit with 0', async function () {
+      const app = createBasicUserApp({requestBodyBytesLimit: 0});
+      await app.build();
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/users`, {
+          method: 'POST',
+          headers: {'content-type': 'application/json'},
+          body: LARGE_BODY,
+        });
+        expect(response.status).to.equal(201);
+      });
+    });
+
+    it('should reject an invalid requestBodyBytesLimit', function () {
+      [-1, '512', null, NaN, Infinity].forEach(value => {
+        expect(
+          () => new Application({requestBodyBytesLimit: value}),
+          String(value),
+        ).to.throw(
+          InvalidArgumentError,
+          'Option "requestBodyBytesLimit" must be a positive Number or 0',
+        );
+      });
+    });
+
+    it('should ignore application/octet-stream and multipart/form-data by default', async function () {
+      const app = createBasicUserApp();
+      await app.build();
+      await withServer(app, async base => {
+        for (const mediaType of [
+          'application/octet-stream',
+          'multipart/form-data',
+        ]) {
+          const response = await fetch(`${base}/users`, {
+            method: 'POST',
+            headers: {'content-type': mediaType},
+            body: 'raw body',
+          });
+          expect(response.status, mediaType).to.equal(400);
+          const body = await response.json();
+          expect(body.error.message, mediaType).to.include(
+            'Request body validation failed',
+          );
+        }
+      });
+    });
+
+    it('should leave the request stream readable for an ignored media type', async function () {
+      const app = new Application();
+      app.defineRoute({
+        method: 'POST',
+        path: '/upload',
+        handler: async ctx => {
+          let bytes = 0;
+          for await (const chunk of ctx.request) {
+            bytes += chunk.length;
+          }
+          return {hasBody: ctx.body !== undefined, bytes};
+        },
+      });
+      await app.build();
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/upload`, {
+          method: 'POST',
+          headers: {'content-type': 'multipart/form-data'},
+          body: 'x'.repeat(32),
+        });
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.eql({hasBody: false, bytes: 32});
+      });
+    });
+
+    it('should extend the default ignored media types with a given list', async function () {
+      const app = createBasicUserApp({
+        ignoredMediaTypes: ['TEXT/PLAIN', 'multipart/form-data'],
+      });
+      expect(app.getService(TrieRouterOptions).ignoredMediaTypes).to.eql([
+        'application/octet-stream',
+        'multipart/form-data',
+        'text/plain',
+      ]);
+      await app.build();
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/users`, {
+          method: 'POST',
+          headers: {'content-type': 'text/plain'},
+          body: JSON.stringify({name: 'John'}),
+        });
+        expect(response.status).to.equal(400);
+        const body = await response.json();
+        expect(body.error.message).to.include('Request body validation failed');
+      });
+    });
+
+    it('should keep the default ignored media types for an empty list', function () {
+      const app = new Application({ignoredMediaTypes: []});
+      expect(app.getService(TrieRouterOptions).ignoredMediaTypes).to.eql([
+        'application/octet-stream',
+        'multipart/form-data',
+      ]);
+    });
+
+    it('should reject an invalid ignoredMediaTypes', function () {
+      ['multipart/form-data', null, [42], [''], [[]]].forEach(value => {
+        expect(() => new Application({ignoredMediaTypes: value})).to.throw(
+          InvalidArgumentError,
+        );
+      });
+      expect(() => new Application({ignoredMediaTypes: 'text/plain'})).to.throw(
+        InvalidArgumentError,
+        'Option "ignoredMediaTypes" must be an Array of Strings',
+      );
+      expect(
+        () => new Application({ignoredMediaTypes: ['', 'text/plain']}),
+      ).to.throw(
+        InvalidArgumentError,
+        'Element 0 of the option "ignoredMediaTypes" must be a non-empty String',
+      );
     });
   });
 
@@ -858,6 +1022,36 @@ describe('Application', function () {
           overrides: {check: {handler: () => ({ok: true})}},
         }),
       ).to.not.throw(InvalidArgumentError);
+    });
+
+    it('should reject unsupported resource options', function () {
+      const app = new Application();
+      expect(() =>
+        app.defineResource({path: '/health', expos: ['list']}),
+      ).to.throw(
+        InvalidArgumentError,
+        'Option "expos" is not supported in the resource definition.',
+      );
+    });
+
+    it('should reject unsupported operation options', function () {
+      const app = new Application();
+      const valid = {
+        method: 'GET',
+        path: '/',
+        handler: () => ({ok: true}),
+      };
+      ['description', 'xxx', 'statuss', 'retuns'].forEach(optionName => {
+        expect(() =>
+          app.defineResource({
+            path: '/health',
+            operations: {check: {...valid, [optionName]: 'value'}},
+          }),
+        ).to.throw(
+          InvalidArgumentError,
+          `Option "${optionName}" is not supported in the operation "check".`,
+        );
+      });
     });
 
     it('should snapshot the resource declaration', function () {
@@ -1881,6 +2075,313 @@ describe('Application', function () {
     });
   });
 
+  describe('openApi declaration option', function () {
+    /**
+     * Получить OpenAPI-документ приложения.
+     *
+     * @param {Application} app
+     * @returns {Promise<object>}
+     */
+    async function fetchDocument(app) {
+      await app.build();
+      let document;
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/openapi.json`);
+        expect(response.status).to.equal(200);
+        document = await response.json();
+      });
+      return document;
+    }
+
+    it('should document a route with openApi: true', async function () {
+      const app = createBasicUserApp({openApi: true});
+      app.defineRoute({
+        method: 'POST',
+        path: '/files/:id/content',
+        params: {id: {type: DataType.NUMBER, required: true}},
+        body: {file: {type: DataType.STRING, required: true}},
+        openApi: true,
+        handler: () => ({ok: true}),
+      });
+      const document = await fetchDocument(app);
+      expect(document.paths).to.have.property('/files/{id}/content');
+      const operation = document.paths['/files/{id}/content'].post;
+      expect(operation.summary).to.equal('POST /files/:id/content');
+      expect(operation.responses).to.eql({200: {description: 'OK'}});
+      expect(operation).to.not.have.property('tags');
+      expect(operation.parameters).to.eql([
+        {
+          name: 'id',
+          in: 'path',
+          required: true,
+          schema: {type: 'number', examples: [0]},
+        },
+      ]);
+      expect(operation.requestBody).to.have.property('required', true);
+      const bodySchema =
+        operation.requestBody.content['application/json'].schema;
+      expect(bodySchema.properties).to.have.property('file');
+      expect(bodySchema.required).to.eql(['file']);
+    });
+
+    it('should merge user fields over a generated route operation', async function () {
+      const app = createBasicUserApp({openApi: true});
+      app.defineRoute({
+        method: 'POST',
+        path: '/files/:id/content',
+        params: {id: {type: DataType.NUMBER, required: true}},
+        openApi: {
+          summary: 'Загрузка содержимого файла',
+          requestBody: {
+            required: true,
+            content: {
+              'multipart/form-data': {
+                schema: {
+                  type: 'object',
+                  properties: {file: {type: 'string', format: 'binary'}},
+                  required: ['file'],
+                },
+              },
+            },
+          },
+        },
+        handler: () => ({ok: true}),
+      });
+      const document = await fetchDocument(app);
+      const operation = document.paths['/files/{id}/content'].post;
+      expect(operation.summary).to.equal('Загрузка содержимого файла');
+      expect(operation.responses).to.eql({200: {description: 'OK'}});
+      expect(operation.parameters).to.eql([
+        {
+          name: 'id',
+          in: 'path',
+          required: true,
+          schema: {type: 'number', examples: [0]},
+        },
+      ]);
+      expect(operation.requestBody.content).to.eql({
+        'multipart/form-data': {
+          schema: {
+            type: 'object',
+            properties: {file: {type: 'string', format: 'binary'}},
+            required: ['file'],
+          },
+        },
+      });
+    });
+
+    it('should not document a route without openApi or with openApi: false', async function () {
+      const app = createBasicUserApp({openApi: true});
+      app.defineRoute({
+        method: 'GET',
+        path: '/ping',
+        handler: () => 'pong',
+      });
+      app.defineRoute({
+        method: 'GET',
+        path: '/health',
+        openApi: false,
+        handler: () => 'ok',
+      });
+      const document = await fetchDocument(app);
+      expect(document.paths).to.not.have.property('/ping');
+      expect(document.paths).to.not.have.property('/health');
+    });
+
+    it('should merge user fields over a generated resource operation', async function () {
+      const app = createBasicUserApp(
+        {basePath: '/api', openApi: true},
+        {
+          model: 'user',
+          operations: {
+            uploadAvatar: {
+              method: 'POST',
+              path: '/:id/avatar',
+              params: {id: {type: DataType.NUMBER, required: true}},
+              openApi: {
+                summary: 'Загрузка аватара',
+                requestBody: {
+                  required: true,
+                  content: {
+                    'multipart/form-data': {
+                      schema: {
+                        type: 'object',
+                        properties: {file: {type: 'string', format: 'binary'}},
+                        required: ['file'],
+                      },
+                    },
+                  },
+                },
+              },
+              handler: () => ({ok: true}),
+            },
+          },
+        },
+      );
+      const document = await fetchDocument(app);
+      const operation = document.paths['/api/users/{id}/avatar'].post;
+      expect(operation.tags).to.eql(['user']);
+      expect(operation.summary).to.equal('Загрузка аватара');
+      expect(operation.responses).to.eql({200: {description: 'OK'}});
+      expect(operation.parameters).to.eql([
+        {
+          name: 'id',
+          in: 'path',
+          required: true,
+          schema: {type: 'number', examples: [0]},
+        },
+      ]);
+      expect(operation.requestBody.content).to.eql({
+        'multipart/form-data': {
+          schema: {
+            type: 'object',
+            properties: {file: {type: 'string', format: 'binary'}},
+            required: ['file'],
+          },
+        },
+      });
+    });
+
+    it('should exclude a resource operation with openApi: false', async function () {
+      const app = createBasicUserApp(
+        {basePath: '/api', openApi: true},
+        {
+          model: 'user',
+          operations: {
+            ping: {
+              method: 'GET',
+              path: '/ping',
+              openApi: false,
+              handler: () => ({pong: true}),
+            },
+          },
+        },
+      );
+      const document = await fetchDocument(app);
+      expect(document.paths).to.not.have.property('/api/users/ping');
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/api/users/ping`);
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.eql({pong: true});
+      });
+    });
+
+    it('should apply the openApi option of an operation override', async function () {
+      const app = createBasicUserApp(
+        {basePath: '/api', openApi: true},
+        {
+          model: 'user',
+          overrides: {
+            create: {
+              openApi: {
+                summary: 'Создать пользователя',
+                description: 'Создает пользователя и возвращает его.',
+              },
+            },
+          },
+        },
+      );
+      const document = await fetchDocument(app);
+      const operation = document.paths['/api/users'].post;
+      expect(operation.summary).to.equal('Создать пользователя');
+      expect(operation.description).to.equal(
+        'Создает пользователя и возвращает его.',
+      );
+      expect(operation.tags).to.eql(['user']);
+      expect(operation.responses).to.have.property('201');
+      expect(operation.requestBody.content).to.have.property(
+        'application/json',
+      );
+    });
+
+    it('should treat openApi: true of an operation as the default description', async function () {
+      const plainApp = createBasicUserApp({basePath: '/api', openApi: true});
+      const explicitApp = createBasicUserApp(
+        {basePath: '/api', openApi: true},
+        {model: 'user', overrides: {create: {openApi: true}}},
+      );
+      const plainDocument = await fetchDocument(plainApp);
+      const explicitDocument = await fetchDocument(explicitApp);
+      expect(explicitDocument.paths).to.eql(plainDocument.paths);
+    });
+
+    it('should reject an invalid openApi option', function () {
+      const app = createBasicUserApp();
+      const route = {method: 'GET', path: '/ping', handler: () => 'pong'};
+      ['yes', 10, []].forEach(openApi => {
+        expect(() => app.defineRoute({...route, openApi})).to.throw(
+          InvalidArgumentError,
+          /openApi/,
+        );
+        expect(() =>
+          createBasicUserApp(
+            {},
+            {model: 'user', operations: {ping: {...route, openApi}}},
+          ),
+        ).to.throw(InvalidArgumentError, /openApi/);
+        expect(() =>
+          createBasicUserApp(
+            {},
+            {model: 'user', overrides: {create: {openApi}}},
+          ),
+        ).to.throw(InvalidArgumentError, /openApi/);
+      });
+    });
+
+    it('should validate user OpenAPI fields on build', async function () {
+      const app = createBasicUserApp(
+        {basePath: '/api', openApi: true},
+        {
+          model: 'user',
+          overrides: {create: {openApi: {responses: 10}}},
+        },
+      );
+      let error;
+      try {
+        await app.build();
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).to.be.instanceOf(Error);
+      expect(error.constructor.name).to.equal(
+        'OADocumentObjectValidationError',
+      );
+      expect(error.message).to.include('#/paths/~1api~1users/post/responses');
+    });
+
+    it('should ignore the openApi option when the document is disabled', async function () {
+      const app = createBasicUserApp(
+        {},
+        {
+          model: 'user',
+          operations: {
+            ping: {
+              method: 'GET',
+              path: '/ping',
+              openApi: {summary: 'Ping'},
+              handler: () => ({pong: true}),
+            },
+          },
+        },
+      );
+      app.defineRoute({
+        method: 'GET',
+        path: '/docs',
+        openApi: {summary: 'Docs'},
+        handler: () => 'ok',
+      });
+      await app.build();
+      expect(app.hasService(OADocumentBuilder)).to.be.false;
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/users/ping`);
+        expect(response.status).to.equal(200);
+        expect(await response.json()).to.eql({pong: true});
+        const docs = await fetch(`${base}/docs`);
+        expect(docs.status).to.equal(200);
+      });
+    });
+  });
+
   describe('hooks and custom operations', function () {
     it('should run global preHandler and postHandler on all routes', async function () {
       const calls = [];
@@ -1947,7 +2448,7 @@ describe('Application', function () {
       );
     });
 
-    it('should support local hooks, status and description of a custom operation', async function () {
+    it('should support local hooks and status of a custom operation', async function () {
       const calls = [];
       const app = new Application();
       app.defineResource({
@@ -1957,7 +2458,6 @@ describe('Application', function () {
             method: 'GET',
             path: '/check',
             status: 202,
-            description: 'Checks health',
             preHandler: [
               () => {
                 calls.push('pre');
@@ -2827,7 +3327,7 @@ describe('Application', function () {
         path: '/ping',
         handler: () => 'pong',
       };
-      const unsupported = ['returns', 'status', 'description', 'openApi'];
+      const unsupported = ['returns', 'status', 'description', 'xxx'];
       unsupported.forEach(optionName => {
         expect(() =>
           app.defineRoute({...baseRoute, [optionName]: 'value'}),
@@ -3064,6 +3564,16 @@ describe('Application', function () {
       ).to.throw(/absolute path/);
     });
 
+    it('should reject unsupported static route options', function () {
+      const app = new Application();
+      expect(() =>
+        app.defineStaticRoute({urlPath: '/docs', fsPath: '/tmp', xxx: 1}),
+      ).to.throw(
+        InvalidArgumentError,
+        'Option "xxx" is not supported in the static route definition.',
+      );
+    });
+
     it('should reject defineStaticRoute after build has been started', async function () {
       const app = new Application();
       await app.build();
@@ -3172,7 +3682,7 @@ describe('Application', function () {
           activate: {
             method: 'POST',
             path: '/:id/activate',
-            description: 'Activates a user',
+            openApi: {description: 'Activates a user'},
             params: {id: {type: DataType.NUMBER}},
             query: {
               filter: {

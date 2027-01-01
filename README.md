@@ -664,7 +664,8 @@ export default app => {
 - `postHandler: OperationHook | OperationHook[]` локальные хуки всех
   операций ресурса.
 
-*i. Пустой `expose: []` отключает маршруты ресурса.*
+*i. Пустой `expose: []` отключает маршруты ресурса. Неизвестные опции
+ресурса, включая опечатки, приводят к `InvalidArgumentError`.*
 
 ### Встроенные операции
 
@@ -758,13 +759,61 @@ export default app => {
 - `body: object` описание тела запроса;
 - `returns: string | object` описание ответа, например имя модели;
 - `status: number` код ответа от `200` до `299`;
-- `description: string` описание операции для OpenAPI-документа;
+- `openApi: boolean | object` OpenAPI-метаданные операции;
 - `preHandler: OperationHook | OperationHook[]` локальные хуки операции;
 - `postHandler: OperationHook | OperationHook[]` локальные хуки операции;
 - `handler: (ctx: RequestContext) => any` обработчик операции.
 
 *i. Без поля `status` ответ получает `200`, а при пустом результате `204`.
 Из ответа удаляются свойства `hidden`, из входящих данных - `readOnly`.*
+
+*i. Верхнеуровневой опции `description` нет: описание операции задаётся
+только в `openApi`, например `openApi: {description: '...'}`. Неизвестные
+опции операции, включая опечатки, приводят к `InvalidArgumentError`.*
+
+**OpenAPI-метаданные операции**
+
+Операции ресурсов документируются автоматически, поэтому `openApi: true`
+равен отсутствию поля. Поле `openApi` нужно, чтобы исключить операцию из
+документа (`false`) или переопределить верхнеуровневые поля операции
+(`summary`, `description`, `requestBody`, `responses`, `parameters`,
+`tags`, ...). Неуказанные поля остаются сгенерированными, а сам объект
+проверяется `OADocumentBuilder` в `build()`.
+
+```js
+app.defineResource({
+  model: 'file',
+  operations: {
+    uploadContent: {
+      method: 'POST',
+      path: '/:id/content',
+      params: {id: DataType.NUMBER},
+      openApi: {
+        summary: 'Загрузка содержимого файла',
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                properties: {file: {type: 'string', format: 'binary'}},
+                required: ['file'],
+              },
+            },
+          },
+        },
+      },
+      handler: async ctx => {
+        // тело multipart не разбирается, поэтому поток читается вручную
+        return {id: ctx.params.id};
+      },
+    },
+  },
+});
+```
+
+*i. Поле `openApi` доступно и в `overrides`, например
+`overrides: {create: {openApi: {summary: 'Создать пользователя'}}}`.*
 
 ### Переопределение операций
 
@@ -913,6 +962,7 @@ export default app => {
 - `params: object` описание параметров пути;
 - `query: object` описание query-параметров;
 - `body: object` описание тела запроса;
+- `openApi: boolean | object` OpenAPI-метаданные маршрута;
 - `preHandler: OperationHook | OperationHook[]` локальные хуки маршрута;
 - `postHandler: OperationHook | OperationHook[]` локальные хуки маршрута;
 - `handler: (ctx: RequestContext) => any` обработчик маршрута.
@@ -951,12 +1001,62 @@ export default app => {
 `InvalidArgumentError`. Свойства `params` могут иметь только скалярный
 тип или массив скалярных типов.*
 
-Маршруты загружаются последними и не входят в OpenAPI-документ.
-Префикс `basePath` к ним не применяется. Поля `returns`, `status` и
-`description` не поддерживаются и приводят к `InvalidArgumentError`.
-Совпадение `method` и `path` с маршрутом ресурса, другим маршрутом или
-путем документа OpenAPI обнаруживается в `build()` до применения
-изменений.
+Маршруты загружаются последними и не входят в OpenAPI-документ, если не
+задана опция `openApi`. Префикс `basePath` к ним не применяется. Поля
+`returns` и `status` не поддерживаются и приводят к
+`InvalidArgumentError`, как и неизвестные опции маршрута (включая
+опечатки). Совпадение `method` и `path` с маршрутом ресурса, другим
+маршрутом или путем документа OpenAPI обнаруживается в `build()` до
+применения изменений.
+
+**Документирование маршрута**
+
+По умолчанию маршруты в OpenAPI-документ не входят. Опция `openApi`
+включает маршрут в документ: сгенерированное описание содержит параметры
+`params` и `query`, тело запроса из `body` и ответ `200`, а объект в
+`openApi` поверхностно переопределяет верхнеуровневые поля операции.
+Так Swagger UI получает форму загрузки файла:
+
+```js
+import {Readable} from 'node:stream';
+
+export default app => {
+  app.defineRoute({
+    method: 'POST',
+    path: '/files/:id/content',
+    params: {id: DataType.NUMBER},
+    openApi: {
+      summary: 'Загрузка содержимого файла',
+      requestBody: {
+        required: true,
+        content: {
+          'multipart/form-data': {
+            schema: {
+              type: 'object',
+              properties: {file: {type: 'string', format: 'binary'}},
+              required: ['file'],
+            },
+          },
+        },
+      },
+    },
+    handler: async ctx => {
+      const request = new Request('http://localhost/', {
+        method: 'POST',
+        headers: {'content-type': ctx.headers['content-type']},
+        body: Readable.toWeb(ctx.request),
+        duplex: 'half',
+      });
+      const formData = await request.formData();
+      return {id: ctx.params.id, name: formData.get('file').name};
+    },
+  });
+};
+```
+
+*i. Тело с типом `multipart/form-data` не разбирается, поэтому поток
+`ctx.request` читается в обработчике. Ошибки декларации `openApi`
+возникают в `defineRoute`, а ошибки полей объекта - в `build()`.*
 
 ### Контекст запроса
 
@@ -1038,8 +1138,10 @@ export default app => {
 на `swagger/index.html` в корне проекта.*
 
 `defineStaticRoute` проверяет, что `urlPath` начинается с `/`, а `fsPath`
-указывает на существующий файл или каталог. Метод возвращает `this`.
-Как и остальные `define*`, его нельзя вызывать после запуска `build()`.
+указывает на существующий файл или каталог. Неизвестные опции, помимо
+`urlPath` и `fsPath`, приводят к `InvalidArgumentError`. Метод возвращает
+`this`. Как и остальные `define*`, его нельзя вызывать после запуска
+`build()`.
 
 Статический маршрут имеет приоритет при совпадении URL с обычным
 маршрутом. Если файл не найден, запрос обрабатывается обычными
@@ -1076,7 +1178,14 @@ constructor(options?: ApplicationOptions);
 - `postHandler: OperationHook | OperationHook[]` глобальный хук
   (см. [Хуки](#хуки));
 - `autoload: string | object` путь к каталогу или объект с явными путями
-  (`boot`, `datasources`, `models`, `resources`, `routes`).
+  (`boot`, `datasources`, `models`, `resources`, `routes`);
+- `requestBodyBytesLimit: number` лимит размера тела запроса в байтах,
+  по умолчанию `512 * 1024` (512 КБ), значение `0` отключает лимит;
+- `ignoredMediaTypes: string[]` типы содержимого тела, которые не
+  разбираются, по умолчанию
+  `['application/octet-stream', 'multipart/form-data']`. Переданный список
+  **дополняет** значения по умолчанию: отключить игнорирование этих двух
+  типов нельзя.
 
 **Пример**
 
@@ -1096,6 +1205,8 @@ new Application({
   preHandler: () => {},
   postHandler: [() => {}],
   autoload: '/app/src',
+  requestBodyBytesLimit: 1024 * 1024,
+  ignoredMediaTypes: ['application/xml'],
 });
 ```
 
@@ -1520,6 +1631,15 @@ OpenAPI-документ отключен по умолчанию. Включе�
 `filterClause` и `whereClause` также дают свои компоненты. Query-параметры
 `filter` и `where` ссылаются на `filterClauseInput` и `whereClauseInput`.
 
+Операции ресурсов документируются автоматически. Поле `openApi` в
+декларации операции или маршрута исключает её из документа (`false`) либо
+поверхностно переопределяет сгенерированное описание (объект). Маршруты
+`defineRoute` попадают в документ только с этим полем.
+
+*i. Ручное описание путей можно передать в корневом поле `paths` опции
+`openApi` приложения, однако сгенерированные операции ресурсов
+перезаписывают совпадающие путь и метод.*
+
 *i. Документируются только успешные ответы операций; ошибки `400`, `404` и
 `500` остаются рантайм-поведением и в OpenAPI не описываются.*
 
@@ -1564,10 +1684,10 @@ OpenAPI-документ отключен по умолчанию. Включе�
 
 | статус | причина |
 |---|---|
-| `400` | ошибки валидации `params`, `query` и `body`, некорректный JSON в теле запроса |
+| `400` | ошибки валидации `params`, `query` и `body` (в том числе отсутствие `body`, если тип содержимого игнорируется), некорректный JSON в теле запроса |
 | `404` | запись не найдена (`NotFoundError`) |
-| `413` | тело запроса превышает лимит |
-| `415` | неподдерживаемый `Content-Type` тела запроса |
+| `413` | тело запроса превышает лимит `requestBodyBytesLimit` (если лимит не отключён) |
+| `415` | неподдерживаемый `Content-Type` тела запроса (кроме типов из `ignoredMediaTypes`) |
 | `500` | прочие исключения обработчика |
 
 *i. Код статуса берется из свойств `statusCode` или `status` исключения,
@@ -1582,9 +1702,51 @@ OpenAPI-документ отключен по умолчанию. Включе�
 ## Ограничения
 
 - **Размер тела запроса.**  
-  Тело запроса ограничено 512 КБ, при превышении возвращается статус
-  `413`. Опции маршрутизатора, включая `requestBodyBytesLimit`, через
-  опции `Application` не передаются.
+  По умолчанию тело запроса ограничено 512 КБ, при превышении
+  возвращается статус `413`. Лимит задаётся опцией
+  `requestBodyBytesLimit`, значение `0` отключает ограничение. Опции
+  маршрутизатора в `Application` не передаются: доступны только лимит
+  тела и список игнорируемых типов содержимого.
+
+- **Игнорируемые типы содержимого.**  
+  Тело запроса с типом из `ignoredMediaTypes` (по умолчанию
+  `application/octet-stream` и `multipart/form-data`) не разбирается:
+  `ctx.body` остаётся `undefined`, а лимит размера тела не проверяется.
+  Для модельных маршрутов это даёт статус `400` с ошибкой валидации
+  `body`, а не `415`. Пользовательский список дополняет значения по
+  умолчанию, поэтому вернуть `415` для этих двух типов нельзя. Чтобы
+  принять файл, объявите маршрут через `defineRoute` и прочитайте поток
+  `ctx.request` самостоятельно; опция `openApi` добавит маршрут в
+  OpenAPI-документ, чтобы Swagger UI показал форму загрузки:
+
+  ```js
+  app.defineRoute({
+    method: 'POST',
+    path: '/upload',
+    openApi: {
+      summary: 'Загрузка файла',
+      requestBody: {
+        required: true,
+        content: {
+          'multipart/form-data': {
+            schema: {
+              type: 'object',
+              properties: {file: {type: 'string', format: 'binary'}},
+              required: ['file'],
+            },
+          },
+        },
+      },
+    },
+    handler: async ctx => {
+      const chunks = [];
+      for await (const chunk of ctx.request) {
+        chunks.push(chunk);
+      }
+      return {bytes: Buffer.concat(chunks).length};
+    },
+  });
+  ```
 
 - **Уникальность свойства.**  
   Нарушение опции `unique` возвращает статус `500`, а не `409`.
@@ -1599,8 +1761,8 @@ OpenAPI-документ отключен по умолчанию. Включе�
 
 - **Пользовательские маршруты.**  
   Маршруты, объявленные методом `defineRoute`, не входят в
-  OpenAPI-документ, а `basePath`, поля `returns`, `status` и `description`
-  к ним не применяются.
+  OpenAPI-документ, если не задана опция `openApi`. Поля `returns` и
+  `status`, а также `basePath` к ним не применяются.
 
 - **Статические маршруты.**  
   Поддерживаются методы `GET` и `HEAD`; префикс `basePath`, OpenAPI и

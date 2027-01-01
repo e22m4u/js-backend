@@ -70,7 +70,9 @@ src/utils/apply-base-path.js
 src/utils/is-plain-object.js
 src/utils/pluralize.js        // внутренний хелпер: копия функции из js-repository-mongodb-adapter
 src/utils/validate-hooks-option.js
+src/utils/validate-openapi-option.js
 src/utils/validate-path-option.js
+src/utils/validate-static-route-declaration.js // белый список опций статического маршрута
 src/errors/not-found-error.js
 src/errors/not-found-error.d.ts
 src/cli.js                    // бинарь js-backend (package.json → bin)
@@ -97,14 +99,16 @@ src/**/*.spec.js              // <module>.spec.js рядом с тестируе
    - модель может ссылаться на ещё не объявленные модели; компоненты,
      схемы и маршруты не создаются.
 3. `defineResource(def)`:
+   - ключи декларации проверяются по `RESOURCE_OPTION_NAMES` (решение 23);
    - `model` необязателен; при наличии проверяется тип и отсутствие уже
      объявленного ресурса для этой модели;
    - `path` нормализуется (`'/' + pluralize(model)` при наличии модели,
      иначе обязателен) и проверяется локально;
    - `operations` при необходимости проверяется локально вместе с `expose`
      (допустимые имена: семь встроенных + ключи `operations` при
-     наличии `model`, только ключи `operations` без `model`; у операций
-     проверяются и локальные `preHandler`/`postHandler`);
+     наличии `model`, только ключи `operations` без `model`; ключи
+     операции - по `OPERATION_OPTION_NAMES`, у операций проверяются и
+     локальные `preHandler`/`postHandler`);
    - ресурс без `model` требует непустой `operations`;
    - снимок ресурса (`cloneDeep`) сохраняется в `ResourceRegistry`:
      модельные - по имени модели, немодельные - отдельным списком;
@@ -118,10 +122,11 @@ src/**/*.spec.js              // <module>.spec.js рядом с тестируе
    ресурсы и маршруты через приватный механизм (внешние вызовы `define*` во
    время сборки запрещены). Каталог `boot` выполняется до деклараций и
    предназначен для императивной подготовки (конфигурация, логгер, SDK).
-5. `defineStaticRoute(def)` - сразу вызывает
+5. `defineStaticRoute(def)` - проверяет ключи декларации
+   (`validateStaticRouteDeclaration`, решение 23), сразу вызывает
    `HttpStaticRouter.defineRoute(def)` и возвращает `this`; декларация не
-   сохраняется в `Application` и не попадает в план `build()`. Валидация и
-   сопоставление - в `HttpStaticRouter`; публичный вызов проверяет
+   сохраняется в `Application` и не попадает в план `build()`. Валидация
+   типов и сопоставление - в `HttpStaticRouter`; публичный вызов проверяет
    `_assertConfigMutable()`, фасад автозагрузки использует приватный
    `_defineStaticRoute`.
 
@@ -179,9 +184,11 @@ src/**/*.spec.js              // <module>.spec.js рядом с тестируе
    OpenAPI-форму: скаляр → `schema`,
    `object`/`array`/`$ref` → `content['application/json'].schema`.
    Отдельно в план попадают декларации `defineRoute`: путь абсолютный (без
-   `basePath`), `meta.resource`/`meta.openApi` не задаются,
-   `meta.jsonSchema` строится общим `compileOperationSchemas` (включая
-   ссылки на модели), подключается только `removeReadOnly`. До мутаций
+   `basePath`), `meta.resource` не задаётся, `meta.jsonSchema` строится
+   общим `compileOperationSchemas` (включая ссылки на модели), подключается
+   только `removeReadOnly`; `meta.openApi` генерируется тем же
+   `_createOperationOpenApi` (без `tags`) и только при заданной опции
+   `openApi` (решение 22). До мутаций
    проверяются дубликаты `method` + нормализованного полного пути среди
    всех планируемых маршрутов ресурсов и `defineRoute`, а также пути
    документа OpenAPI.
@@ -296,6 +303,15 @@ meta.openApi = {
     schema: {$ref: '#/components/schemas/user'}}}}},
 };
 ```
+
+Поле `openApi` декларации накладывается на сгенерированный `meta.openApi`
+поверхностно (`applyOpenApiOperationOverride` в `openapi-helpers.js`):
+отсутствие поля или `true` - сгенерированное описание без изменений,
+`false` - `meta.openApi` не выставляется и операция не попадает в документ,
+объект - `{...generated, ...cloneDeep(user)}` (приоритет у пользователя,
+верхнеуровневые поля заменяются целиком). Примеры
+(`applyOpenApiOperationExamples`) проставляются до наложения, поэтому схемы
+из пользовательского объекта не изменяются (решение 22).
 
 Генерация схем не дублирует соседние пакеты:
 
@@ -440,6 +456,8 @@ meta.openApi = {
   наследует `Service`, владеет собственным контейнером и создаёт в нём
   роутер; выделенного доступа к роутеру нет (решение 10), поэтому декларативные
   маршруты проходят через план `build()` (дубликаты, компоненты, схемы).
+  Из параметров роутера наружу вынесены только `requestBodyBytesLimit` и
+  `ignoredMediaTypes` (решение 21).
   Статические маршруты - исключение: они объявляются в `routes` через
   `defineStaticRoute` и делегируются `HttpStaticRouter` (решение 20).
 - Даты - строки, в схеме `{type: 'string'}`.
@@ -540,14 +558,19 @@ meta.openApi = {
    используется. В документации различаются datasource (источник данных) и
    resource (REST-ресурс).
 9. `defineRoute` - декларативный метод `Application` для пользовательских
-   маршрутов: `method`, `path`, `params?`, `query?`, `body?`, локальные
-   `preHandler`/`postHandler` (как у операции), `handler`. Поля `returns`,
-   `status` и `description` не поддерживаются, поэтому маршрут не попадает в
-   OpenAPI-документ, а из внутренних хуков пакета к нему подключается только
+   маршрутов: `method`, `path`, `params?`, `query?`, `body?`, `openApi?`,
+   локальные `preHandler`/`postHandler` (как у операции), `handler`. Поля
+   `returns` и `status` не поддерживаются, неизвестные опции (включая
+   опечатки) отклоняются белым списком `ROUTE_OPTION_NAMES` (решение 23),
+   а из внутренних хуков пакета к маршруту подключается только
    `removeReadOnly` (`stripHidden` не нужен: схема ответа не объявляется).
-   Общий план `build()` с проверкой дубликатов до мутаций, `basePath` не
-   применяется. Немодельные эндпоинты по-прежнему могут объявляться
-   ресурсом без модели (решение 5).
+   По умолчанию маршрут в OpenAPI-документ не попадает: генерация описания
+   выполняется только при заданной опции `openApi` (решение 22), где `true`
+   включает сгенерированное описание (`summary`, `parameters`,
+   `requestBody` из `body`, ответ `200`), объект накладывается на него, а
+   `false` исключает маршрут. Общий план `build()` с проверкой дубликатов
+   до мутаций, `basePath` не применяется. Немодельные эндпоинты по-прежнему
+   могут объявляться ресурсом без модели (решение 5).
 10. Публичного `getRouter()` нет: роутер остаётся внутренним, а
     декларативные маршруты объявляются через `defineResource`/`defineRoute`
     и входят в общий план `build()`; статические маршруты объявляются через
@@ -593,6 +616,8 @@ meta.openApi = {
 15. Опции `router` нет: `Application` наследует `Service`, создаёт собственный
     контейнер или использует переданный `ServiceContainer` и создаёт в этом
     контейнере `TrieRouter`; выделенного публичного доступа к роутеру нет.
+    Исключение - два параметра роутера, вынесенные в именованные опции
+    `Application`: `requestBodyBytesLimit` и `ignoredMediaTypes` (решение 21).
 16. `defineResource.path` при наличии `model` необязателен и по умолчанию
     равен `'/' + pluralize(model)`; без `model` обязателен. `pluralize` -
     внутренний хелпер `src/utils/pluralize.js` (копия функции из
@@ -627,6 +652,66 @@ meta.openApi = {
     статический маршрут до `TrieRouter`; статические маршруты не входят в
     план `build()`, OpenAPI и `basePath`, хуки к ним не применяются.
     Шаблоны проектов выносят документацию в `routes/docs.js`.
+21. Два параметра `TrieRouter` доступны именованными опциями `Application`:
+    `requestBodyBytesLimit` (дефолт `512 * 1024` фиксируется в `js-backend`, а
+    не наследуется от `js-trie-router`; `0` отключает ограничение) и
+    `ignoredMediaTypes` (дефолт `['application/octet-stream',
+    'multipart/form-data']`). Пользовательский `ignoredMediaTypes` **дополняет**
+    дефолт: список приводится к нижнему регистру и дедуплицируется, поэтому
+    вернуть `415` для двух дефолтных типов нельзя. Опции нормализуются в
+    `normalize-option-helpers.js` и передаются в конструктор роутера через
+    `getService(TrieRouter, options)`; объекта `router` и доступа к роутеру
+    по-прежнему нет (решения 10, 15). Тело игнорируемого типа не разбирается:
+    `ctx.body` не заполняется, лимит не проверяется, поэтому модельные
+    маршруты отвечают `400` (ошибка валидации `body`), а не `415`; файлы
+    принимаются через `defineRoute` и чтение потока `ctx.request`.
+22. Поле `openApi` в декларациях операции и маршрута (`boolean | object`)
+    управляет описанием в OpenAPI-документе через существующий механизм
+    `meta.openApi` пакета `js-trie-router-openapi`: `true` (и отсутствие
+    поля у операции) оставляет сгенерированное описание, `false` исключает
+    операцию или маршрут из документа, объект поверхностно накладывается на
+    сгенерированное описание (`applyOpenApiOperationOverride`), приоритет у
+    пользователя, неуказанные поля остаются сгенерированными. Слияние
+    поверхностное: `requestBody`, `parameters`, `responses` заменяются
+    целиком, частичного слияния медиа-типов нет. Примеры
+    (`applyOpenApiOperationExamples`) проставляются до наложения, поэтому
+    пользовательские схемы не мутируются; объект клонируется
+    (`cloneDeep`). Значение проверяется локально
+    (`validateOpenApiOption`: Boolean или Object, иначе
+    `InvalidArgumentError`) в `defineRoute`, `defineResource` и в
+    `overrides`, а поля объекта - `OADocumentBuilder` в `build()`.
+    Операции ресурса документируются по умолчанию, поэтому `openApi: true`
+    для них равен отсутствию поля; `openApi` у `defineRoute` - способ
+    включить маршрут в документ (решение 9). При выключенном документе
+    (`openApi` не задан или `false`) поле игнорируется и `meta.openApi` не
+    генерируется. Ручное поле `paths` в опции `openApi` приложения остаётся
+    доступным, но сгенерированные операции ресурсов перезаписывают
+    совпадающие путь и метод. Верхнеуровневой опции `description` в
+    декларации операции нет: описание задаётся только полем `description`
+    объекта `openApi` (решение 23).
+23. Опции деклараций проверяются по закрытым белым спискам, поэтому
+    неизвестные ключи и опечатки (`expos`, `statuss`, `retuns`, ...)
+    отклоняются сразу в `define*`, а не игнорируются молча:
+    `OPERATION_OPTION_NAMES` - для декларации операции и `overrides`,
+    `ROUTE_OPTION_NAMES` (тот же набор без `status` и `returns`) - для
+    `defineRoute`, `STATIC_ROUTE_OPTION_NAMES` (`urlPath`, `fsPath`) - для
+    `defineStaticRoute`, `RESOURCE_OPTION_NAMES` (`model`, `path`, `expose`,
+    `operations`, `overrides`, `preHandler`, `postHandler`) - для
+    `defineResource`. `OPERATION_OPTION_NAMES` объявлен в
+    `operation-declaration-constants.js` и общий для декларации и
+    `overrides`, остальные списки - приватные константы модулей своих
+    валидаторов. Тексты ошибок: `Option %v is not supported in the
+    operation %v.`, `... in the route definition.`, `... in the static route
+    definition.`, `... in the resource definition.` и (для `overrides`)
+    `... in the override of the operation %v.`. Список операции один и тот
+    же для декларации и `overrides`, поэтому декларируемое и
+    переопределяемое множество опций не расходится; встроенные операции
+    собираются внутренними фабриками из разрешённых ключей и валидацию
+    декларации не проходят. `defineStaticRoute` пропускает не-объектные
+    значения в `HttpStaticRouter`, чтобы сохранить его сообщения о типах
+    `urlPath`/`fsPath`. Верхнеуровневая опция `description` удалена: она
+    дублировала `openApi.description`, а `openApi` уже даёт приоритет
+    пользователю (решение 22).
 
 ## 4. Открытые вопросы
 

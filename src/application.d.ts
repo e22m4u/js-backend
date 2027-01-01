@@ -19,6 +19,16 @@ import {
 export type ApplicationOptions = {
   basePath?: string;
   staticBaseDir?: string;
+  /**
+   * Request body bytes limit (defaults to 512 KB, `0` means no limit).
+   */
+  requestBodyBytesLimit?: number;
+  /**
+   * Media types whose body is not parsed (defaults to
+   * `['application/octet-stream', 'multipart/form-data']`).
+   * A given list extends the defaults.
+   */
+  ignoredMediaTypes?: string[];
   openApi?:
     | boolean
     | {

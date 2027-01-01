@@ -1,12 +1,12 @@
-import {isPlainObject} from '../utils/is-plain-object.js';
-import {validatePathOption} from '../utils/validate-path-option.js';
-import {validateHooksOption} from '../utils/validate-hooks-option.js';
-import {extractPathParamNames} from './extract-path-param-names.js';
-
 import {InvalidArgumentError} from '@e22m4u/js-repository';
 
+import {isPlainObject} from '../utils/is-plain-object.js';
 import {validatePropertyMap} from './validate-property-map.js';
+import {validatePathOption} from '../utils/validate-path-option.js';
+import {extractPathParamNames} from './extract-path-param-names.js';
+import {validateHooksOption} from '../utils/validate-hooks-option.js';
 import {validateRootDeclaration} from './validate-root-declaration.js';
+import {validateOpenApiOption} from '../utils/validate-openapi-option.js';
 import {OPERATION_HTTP_METHODS} from './operation-declaration-constants.js';
 
 /**
@@ -20,6 +20,7 @@ const ROUTE_OPTION_NAMES = [
   'params',
   'query',
   'body',
+  'openApi',
   'preHandler',
   'postHandler',
   'handler',
@@ -89,6 +90,7 @@ export function validateRouteDeclaration(
     'postHandler',
     declarationLabel,
   );
+  validateOpenApiOption(routeDefinition.openApi, 'openApi', declarationLabel);
   if (
     routeDefinition.params !== undefined &&
     !isPlainObject(routeDefinition.params)

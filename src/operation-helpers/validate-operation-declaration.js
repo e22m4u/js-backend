@@ -3,8 +3,12 @@ import {InvalidArgumentError} from '@e22m4u/js-repository';
 import {isPlainObject} from '../utils/is-plain-object.js';
 import {validatePathOption} from '../utils/validate-path-option.js';
 import {extractPathParamNames} from './extract-path-param-names.js';
-import {OPERATION_HTTP_METHODS} from './operation-declaration-constants.js';
 import {validateOperationOptionalOptions} from './validate-operation-optional-options.js';
+
+import {
+  OPERATION_OPTION_NAMES,
+  OPERATION_HTTP_METHODS,
+} from './operation-declaration-constants.js';
 
 /**
  * Проверить декларацию пользовательской операции локально.
@@ -30,6 +34,15 @@ export function validateOperationDeclaration(
       operationName,
       operationDef,
     );
+  }
+  for (const optionName of Object.keys(operationDef)) {
+    if (!OPERATION_OPTION_NAMES.includes(optionName)) {
+      throw new InvalidArgumentError(
+        'Option %v is not supported in the operation %v.',
+        optionName,
+        operationName,
+      );
+    }
   }
   const declarationLabel = `operation ${operationName}`;
   const {method, path} = operationDef;

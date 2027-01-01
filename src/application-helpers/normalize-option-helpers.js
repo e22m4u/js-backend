@@ -5,6 +5,26 @@ import {normalizePath} from '../utils/apply-base-path.js';
 import {validatePathOption} from '../utils/validate-path-option.js';
 
 /**
+ * Лимит размера тела запроса по умолчанию (512 КБ).
+ *
+ * Значение фиксируется в пакете, а не берется из `js-trie-router`,
+ * чтобы поведение приложения не зависело от версии зависимости.
+ *
+ * @type {number}
+ */
+export const DEFAULT_REQUEST_BODY_BYTES_LIMIT = 512 * 1024;
+
+/**
+ * Типы содержимого тела, игнорируемые по умолчанию.
+ *
+ * @type {string[]}
+ */
+export const DEFAULT_IGNORED_MEDIA_TYPES = [
+  'application/octet-stream',
+  'multipart/form-data',
+];
+
+/**
  * Нормализовать basePath.
  *
  * @param {*} value
@@ -114,4 +134,62 @@ export function normalizeHooksOption(value, optionName) {
     }
   });
   return value.slice();
+}
+
+/**
+ * Нормализовать опцию requestBodyBytesLimit.
+ *
+ * @param {*} value
+ * @returns {number}
+ */
+export function normalizeRequestBodyBytesLimitOption(value) {
+  if (value === undefined) {
+    return DEFAULT_REQUEST_BODY_BYTES_LIMIT;
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new InvalidArgumentError(
+      'Option "requestBodyBytesLimit" must be a positive Number or 0, ' +
+        'but %v was given.',
+      value,
+    );
+  }
+  return value;
+}
+
+/**
+ * Нормализовать опцию ignoredMediaTypes.
+ *
+ * Пользовательский список дополняет список по умолчанию: типы
+ * `application/octet-stream` и `multipart/form-data` игнорируются всегда.
+ *
+ * @param {*} value
+ * @returns {string[]}
+ */
+export function normalizeIgnoredMediaTypesOption(value) {
+  if (value === undefined) {
+    return DEFAULT_IGNORED_MEDIA_TYPES.slice();
+  }
+  if (!Array.isArray(value)) {
+    throw new InvalidArgumentError(
+      'Option "ignoredMediaTypes" must be an Array of Strings, ' +
+        'but %v was given.',
+      value,
+    );
+  }
+  const mediaTypes = DEFAULT_IGNORED_MEDIA_TYPES.slice();
+  value.forEach((mediaType, index) => {
+    if (typeof mediaType !== 'string' || mediaType === '') {
+      throw new InvalidArgumentError(
+        'Element %d of the option "ignoredMediaTypes" must be ' +
+          'a non-empty String, but %v was given.',
+        index,
+        mediaType,
+      );
+    }
+    const mediaTypeLc = mediaType.toLowerCase();
+    if (!mediaTypes.includes(mediaTypeLc)) {
+      mediaTypes.push(mediaTypeLc);
+    }
+  });
+  return mediaTypes;
 }

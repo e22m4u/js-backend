@@ -9,6 +9,21 @@ import {validateOperationDeclaration} from '../operation-helpers/validate-operat
 import {validateOperationOverrideDeclaration} from '../operation-helpers/validate-operation-override-declaration.js';
 
 /**
+ * Допустимые опции декларации ресурса.
+ *
+ * @type {string[]}
+ */
+const RESOURCE_OPTION_NAMES = [
+  'model',
+  'path',
+  'expose',
+  'operations',
+  'overrides',
+  'preHandler',
+  'postHandler',
+];
+
+/**
  * Проверить и нормализовать декларацию ресурса.
  *
  * @param {object} resourceDefinition
@@ -26,6 +41,14 @@ export function normalizeResourceDefinition(
       'Resource definition must be an Object, but %v was given.',
       resourceDefinition,
     );
+  }
+  for (const optionName of Object.keys(resourceDefinition)) {
+    if (!RESOURCE_OPTION_NAMES.includes(optionName)) {
+      throw new InvalidArgumentError(
+        'Option %v is not supported in the resource definition.',
+        optionName,
+      );
+    }
   }
   const {
     model: modelDef,
