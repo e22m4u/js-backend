@@ -14,6 +14,6 @@ const host = process.env['HOST'] || 'localhost';
 const port = Number(process.env['PORT']) || 3000;
 
 server.listen(port, host, () => {
-  const cyan = '\x1b[36m%s\x1b[0m'; 
+  const cyan = '\x1b[36m%s\x1b[0m';
   console.log(cyan, 'Server listening on', `http://${host}:${port}`);
 });

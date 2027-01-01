@@ -33,5 +33,5 @@ export default [{
     'jsdoc/require-property-description': 0,
     'jsdoc/tag-lines': ['error', 'any', {startLines: 1}],
   },
-  files: ['src/**/*.js'],
+  files: ['src/**/*.js', 'templates/**/*.js'],
 }];

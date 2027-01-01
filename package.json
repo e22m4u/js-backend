@@ -18,6 +18,14 @@
     "url": "git+https://github.com/e22m4u/js-backend.git"
   },
   "type": "module",
+  "files": [
+    "dist/",
+    "src/",
+    "templates/",
+    "LICENSE",
+    "README.md",
+    "!src/**/*.spec.js"
+  ],
   "types": "./src/index.d.ts",
   "module": "./src/index.js",
   "main": "./dist/cjs/index.cjs",
@@ -33,9 +41,9 @@
     "node": ">=22"
   },
   "scripts": {
-    "lint": "tsc && eslint ./src",
-    "lint:fix": "tsc && eslint ./src --fix",
-    "format": "prettier --write \"./src/**/*.{js,ts}\"",
+    "lint": "tsc && eslint ./src ./templates",
+    "lint:fix": "tsc && eslint ./src ./templates --fix",
+    "format": "prettier --write \"./{src,templates}/**/*.{js,ts}\"",
     "test": "npm run lint && c8 --reporter=text-summary mocha --bail",
     "test:coverage": "npm run lint && c8 --reporter=text mocha --bail",
     "build:cjs": "rimraf ./dist/cjs && node build-cjs.js",

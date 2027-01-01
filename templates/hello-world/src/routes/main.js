@@ -1,4 +1,3 @@
-
 export default app => {
   app.defineRoute({
     method: 'GET',

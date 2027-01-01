@@ -6,7 +6,6 @@ import {hashUserPassword} from '../use-cases/user-password/hash-user-password.js
  * Ensure the default admin role and admin user exist.
  *
  * @param {object} app
- * @returns {Promise<void>}
  */
 export default app => {
   app.addHook(ApplicationHookType.AFTER_BUILD, async function () {
