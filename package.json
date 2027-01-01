@@ -1,6 +1,6 @@
 {
   "name": "@e22m4u/js-backend",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Backend-фреймворк с декларативными моделями, ресурсами, валидацией и OpenAPI",
   "author": "Mikhail Evstropov <e22m4u@yandex.ru>",
   "license": "MIT",
