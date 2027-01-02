@@ -54,6 +54,7 @@ export type ApplicationOptions = {
         models?: string;
         resources?: string;
         routes?: string;
+        modules?: string;
       };
 };
 

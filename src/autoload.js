@@ -17,6 +17,51 @@ export const AUTOLOAD_SUBDIRS = [
 ];
 
 /**
+ * Каталог модульной структуры проекта.
+ *
+ * @type {string}
+ */
+export const AUTOLOAD_MODULES_DIR = 'modules';
+
+/**
+ * Суффиксы файлов-деклараций внутри модулей (фаза → суффикс).
+ *
+ * @type {Record<string, string>}
+ */
+export const MODULE_DECLARATION_SUFFIXES = {
+  boot: 'boot',
+  datasources: 'datasource',
+  models: 'model',
+  resources: 'resource',
+  routes: 'routes',
+};
+
+/**
+ * Расширения файлов, которые загружает `@e22m4u/js-autoload`.
+ *
+ * @type {string[]}
+ */
+const DECLARATION_EXTENSIONS = ['.js', '.mjs', '.cjs'];
+
+/**
+ * Допустимые ключи опции autoload.
+ *
+ * @type {string[]}
+ */
+const AUTOLOAD_OPTION_KEYS = [...AUTOLOAD_SUBDIRS, AUTOLOAD_MODULES_DIR];
+
+/**
+ * Алфавитно-числовое сравнение имен (как в `@e22m4u/js-autoload`).
+ *
+ * @param {string} a
+ * @param {string} b
+ * @returns {number}
+ */
+function compareNames(a, b) {
+  return a.localeCompare(b, undefined, {numeric: true, sensitivity: 'base'});
+}
+
+/**
  * Проверить значение опции autoload.
  *
  * @param {*} value
@@ -48,7 +93,7 @@ export function validateAutoloadOption(value) {
     );
   }
   for (const [key, dirPath] of Object.entries(value)) {
-    if (!AUTOLOAD_SUBDIRS.includes(key)) {
+    if (!AUTOLOAD_OPTION_KEYS.includes(key)) {
       throw new InvalidArgumentError(
         'Option "autoload" has an unknown key %v.',
         key,
@@ -105,6 +150,57 @@ async function checkDirectory(dirPath, optionLabel) {
 }
 
 /**
+ * Создать предикат фильтрации файлов-деклараций по суффиксу.
+ *
+ * Предикат передается в опцию `filter` функции `invokeFromDir`
+ * и получает абсолютный путь к файлу.
+ *
+ * @param {string} suffix
+ * @returns {(filePath: string) => boolean}
+ */
+function createDeclarationFilter(suffix) {
+  const fileSuffixes = DECLARATION_EXTENSIONS.map(ext => `.${suffix}${ext}`);
+  return filePath => {
+    const fileName = path.basename(filePath);
+    return fileSuffixes.some(fileSuffix => fileName.endsWith(fileSuffix));
+  };
+}
+
+/**
+ * Получить отсортированный список каталогов модулей.
+ *
+ * @param {string} modulesDir
+ * @returns {Promise<string[]>}
+ */
+async function getModuleDirs(modulesDir) {
+  const entries = await fs.readdir(modulesDir, {withFileTypes: true});
+  return entries
+    .filter(entry => entry.isDirectory())
+    .map(entry => entry.name)
+    .sort(compareNames)
+    .map(name => path.join(modulesDir, name));
+}
+
+/**
+ * Загрузить декларации одной фазы из каталогов модулей.
+ *
+ * @param {string[]} moduleDirs
+ * @param {string} phase
+ * @param {object} app
+ * @returns {Promise<void>}
+ */
+async function loadModulePhase(moduleDirs, phase, app) {
+  if (!moduleDirs.length) {
+    return;
+  }
+  const suffix = MODULE_DECLARATION_SUFFIXES[phase];
+  const filter = createDeclarationFilter(suffix);
+  for (const moduleDir of moduleDirs) {
+    await invokeFromDir({dirPath: moduleDir, filter}, app);
+  }
+}
+
+/**
  * Загрузить декларации приложения из каталогов.
  *
  * @param {string|object|undefined} autoload
@@ -115,23 +211,31 @@ export async function loadAutoload(autoload, app) {
   if (autoload === undefined) {
     return;
   }
-  if (typeof autoload === 'string') {
+  const isRootAutoload = typeof autoload === 'string';
+  let modulesDir;
+  if (isRootAutoload) {
     await checkDirectory(autoload, 'autoload');
-    for (const subdir of AUTOLOAD_SUBDIRS) {
-      const dirPath = path.join(autoload, subdir);
-      const exists = await checkDirectory(dirPath, undefined);
-      if (exists) {
+    const candidate = path.join(autoload, AUTOLOAD_MODULES_DIR);
+    if (await checkDirectory(candidate, undefined)) {
+      modulesDir = candidate;
+    }
+  } else if (autoload[AUTOLOAD_MODULES_DIR] !== undefined) {
+    const dirPath = autoload[AUTOLOAD_MODULES_DIR];
+    await checkDirectory(dirPath, `autoload.${AUTOLOAD_MODULES_DIR}`);
+    modulesDir = dirPath;
+  }
+  const moduleDirs = modulesDir ? await getModuleDirs(modulesDir) : [];
+  for (const phase of AUTOLOAD_SUBDIRS) {
+    if (isRootAutoload) {
+      const dirPath = path.join(autoload, phase);
+      if (await checkDirectory(dirPath, undefined)) {
         await invokeFromDir(dirPath, app);
       }
+    } else if (autoload[phase] !== undefined) {
+      const dirPath = autoload[phase];
+      await checkDirectory(dirPath, `autoload.${phase}`);
+      await invokeFromDir(dirPath, app);
     }
-    return;
-  }
-  for (const subdir of AUTOLOAD_SUBDIRS) {
-    const dirPath = autoload[subdir];
-    if (dirPath === undefined) {
-      continue;
-    }
-    await checkDirectory(dirPath, `autoload.${subdir}`);
-    await invokeFromDir(dirPath, app);
+    await loadModulePhase(moduleDirs, phase, app);
   }
 }

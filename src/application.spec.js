@@ -206,9 +206,18 @@ describe('Application', function () {
       expect(() => new Application({autoload: {boot: 10}})).to.throw(
         InvalidArgumentError,
       );
+      expect(() => new Application({autoload: {modules: 10}})).to.throw(
+        InvalidArgumentError,
+      );
+      expect(() => new Application({autoload: {modules: ''}})).to.throw(
+        InvalidArgumentError,
+      );
       expect(() => new Application({autoload: {boot: '/tmp'}})).to.not.throw();
       expect(
         () => new Application({autoload: {routes: '/tmp'}}),
+      ).to.not.throw();
+      expect(
+        () => new Application({autoload: {modules: '/tmp'}}),
       ).to.not.throw();
     });
 
@@ -2981,6 +2990,165 @@ describe('Application', function () {
       }
     });
 
+    it('should load boot declarations from a module directory', async function () {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), 'js-backend-autoload-'),
+      );
+      try {
+        const moduleDir = path.join(root, 'modules', 'task');
+        await fs.mkdir(moduleDir, {recursive: true});
+        await fs.writeFile(
+          path.join(moduleDir, 'task.boot.js'),
+          'export default app => {\n' +
+            '  globalThis.__jsBackendModuleBoot = typeof app.defineModel;\n' +
+            '};\n',
+        );
+        const app = new Application({autoload: root});
+        await app.build();
+        expect(globalThis.__jsBackendModuleBoot).to.equal('function');
+      } finally {
+        delete globalThis.__jsBackendModuleBoot;
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+
+    it('should load datasource declarations from a module directory', async function () {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), 'js-backend-autoload-'),
+      );
+      try {
+        const moduleDir = path.join(root, 'modules', 'task');
+        await fs.mkdir(moduleDir, {recursive: true});
+        await fs.writeFile(
+          path.join(moduleDir, 'task.datasource.js'),
+          'export default app => {\n' +
+            "  app.defineDatasource({name: 'db', adapter: 'memory'});\n" +
+            '};\n',
+        );
+        const app = new Application({autoload: root});
+        await app.build();
+        const registry = app.getService(DefinitionRegistry);
+        expect(registry.hasDatasource('db')).to.be.true;
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+
+    it('should load model declarations from a module directory', async function () {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), 'js-backend-autoload-'),
+      );
+      try {
+        const moduleDir = path.join(root, 'modules', 'task');
+        await fs.mkdir(moduleDir, {recursive: true});
+        await fs.writeFile(
+          path.join(moduleDir, 'task.model.js'),
+          'export default app => {\n' +
+            "  app.defineModel({name: 'task', properties: {title: 'string'}});\n" +
+            '};\n',
+        );
+        const app = new Application({autoload: root});
+        await app.build();
+        const registry = app.getService(DefinitionRegistry);
+        expect(registry.hasModel('task')).to.be.true;
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+
+    it('should load resource declarations from a module directory', async function () {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), 'js-backend-autoload-'),
+      );
+      try {
+        const moduleDir = path.join(root, 'modules', 'ping');
+        await fs.mkdir(moduleDir, {recursive: true});
+        await fs.writeFile(
+          path.join(moduleDir, 'ping.resource.js'),
+          'export default app => {\n' +
+            '  app.defineResource({\n' +
+            "    path: '/ping',\n" +
+            '    operations: {\n' +
+            "      check: {method: 'GET', path: '/', handler: () => ({ok: true})},\n" +
+            '    },\n' +
+            '  });\n' +
+            '};\n',
+        );
+        const app = new Application({autoload: root});
+        await app.build();
+        await withServer(app, async base => {
+          const response = await fetch(`${base}/ping`);
+          expect(response.status).to.equal(200);
+          expect(await response.json()).to.eql({ok: true});
+        });
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+
+    it('should load routes declarations from a module directory', async function () {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), 'js-backend-autoload-'),
+      );
+      try {
+        const moduleDir = path.join(root, 'modules', 'health');
+        await fs.mkdir(moduleDir, {recursive: true});
+        await fs.writeFile(
+          path.join(moduleDir, 'health.routes.js'),
+          'export default app => {\n' +
+            '  app.defineRoute({\n' +
+            "    method: 'GET',\n" +
+            "    path: '/health',\n" +
+            "    handler: () => 'ok',\n" +
+            '  });\n' +
+            '};\n',
+        );
+        const app = new Application({autoload: root});
+        await app.build();
+        await withServer(app, async base => {
+          const response = await fetch(`${base}/health`);
+          expect(response.status).to.equal(200);
+          expect(await response.text()).to.equal('ok');
+        });
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+
+    it('should ignore non-declaration files and subdirectories of a module', async function () {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), 'js-backend-autoload-'),
+      );
+      try {
+        const moduleDir = path.join(root, 'modules', 'task');
+        await fs.mkdir(moduleDir, {recursive: true});
+        await fs.writeFile(
+          path.join(moduleDir, 'task.model.js'),
+          'export default app => {\n' +
+            "  app.defineModel({name: 'task', properties: {title: 'string'}});\n" +
+            '};\n',
+        );
+        await fs.writeFile(
+          path.join(moduleDir, 'task.helpers.js'),
+          "throw new Error('task.helpers.js must not be imported');\n",
+        );
+        await fs.writeFile(
+          path.join(moduleDir, 'task.js'),
+          "throw new Error('task.js must not be imported');\n",
+        );
+        await fs.mkdir(path.join(moduleDir, 'helpers'));
+        await fs.writeFile(
+          path.join(moduleDir, 'helpers', 'util.js'),
+          "throw new Error('helpers/util.js must not be imported');\n",
+        );
+        const app = new Application({autoload: root});
+        await app.build();
+        const registry = app.getService(DefinitionRegistry);
+        expect(registry.hasModel('task')).to.be.true;
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
     it('should execute an afterBuild hook registered from the boot directory', async function () {
       const root = await fs.mkdtemp(
         path.join(os.tmpdir(), 'js-backend-autoload-'),
@@ -3247,6 +3415,12 @@ describe('Application', function () {
           autoload: {boot: path.join(root, 'missing-boot')},
         });
         await expect(missingBoot.build()).to.be.rejectedWith(
+          InvalidArgumentError,
+        );
+        const missingModules = new Application({
+          autoload: {modules: path.join(root, 'missing-modules')},
+        });
+        await expect(missingModules.build()).to.be.rejectedWith(
           InvalidArgumentError,
         );
       } finally {

@@ -348,6 +348,20 @@ var AUTOLOAD_SUBDIRS = [
   "resources",
   "routes"
 ];
+var AUTOLOAD_MODULES_DIR = "modules";
+var MODULE_DECLARATION_SUFFIXES = {
+  boot: "boot",
+  datasources: "datasource",
+  models: "model",
+  resources: "resource",
+  routes: "routes"
+};
+var DECLARATION_EXTENSIONS = [".js", ".mjs", ".cjs"];
+var AUTOLOAD_OPTION_KEYS = [...AUTOLOAD_SUBDIRS, AUTOLOAD_MODULES_DIR];
+function compareNames(a, b) {
+  return a.localeCompare(b, void 0, { numeric: true, sensitivity: "base" });
+}
+__name(compareNames, "compareNames");
 function validateAutoloadOption(value) {
   if (value === void 0) {
     return;
@@ -368,7 +382,7 @@ function validateAutoloadOption(value) {
     );
   }
   for (const [key, dirPath] of Object.entries(value)) {
-    if (!AUTOLOAD_SUBDIRS.includes(key)) {
+    if (!AUTOLOAD_OPTION_KEYS.includes(key)) {
       throw new import_js_repository4.InvalidArgumentError(
         'Option "autoload" has an unknown key %v.',
         key
@@ -417,28 +431,60 @@ async function checkDirectory(dirPath, optionLabel) {
   return true;
 }
 __name(checkDirectory, "checkDirectory");
+function createDeclarationFilter(suffix) {
+  const fileSuffixes = DECLARATION_EXTENSIONS.map((ext) => `.${suffix}${ext}`);
+  return (filePath) => {
+    const fileName = import_node_path.default.basename(filePath);
+    return fileSuffixes.some((fileSuffix) => fileName.endsWith(fileSuffix));
+  };
+}
+__name(createDeclarationFilter, "createDeclarationFilter");
+async function getModuleDirs(modulesDir) {
+  const entries = await import_promises.default.readdir(modulesDir, { withFileTypes: true });
+  return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort(compareNames).map((name) => import_node_path.default.join(modulesDir, name));
+}
+__name(getModuleDirs, "getModuleDirs");
+async function loadModulePhase(moduleDirs, phase, app) {
+  if (!moduleDirs.length) {
+    return;
+  }
+  const suffix = MODULE_DECLARATION_SUFFIXES[phase];
+  const filter = createDeclarationFilter(suffix);
+  for (const moduleDir of moduleDirs) {
+    await (0, import_js_autoload.invokeFromDir)({ dirPath: moduleDir, filter }, app);
+  }
+}
+__name(loadModulePhase, "loadModulePhase");
 async function loadAutoload(autoload, app) {
   if (autoload === void 0) {
     return;
   }
-  if (typeof autoload === "string") {
+  const isRootAutoload = typeof autoload === "string";
+  let modulesDir;
+  if (isRootAutoload) {
     await checkDirectory(autoload, "autoload");
-    for (const subdir of AUTOLOAD_SUBDIRS) {
-      const dirPath = import_node_path.default.join(autoload, subdir);
-      const exists = await checkDirectory(dirPath, void 0);
-      if (exists) {
+    const candidate = import_node_path.default.join(autoload, AUTOLOAD_MODULES_DIR);
+    if (await checkDirectory(candidate, void 0)) {
+      modulesDir = candidate;
+    }
+  } else if (autoload[AUTOLOAD_MODULES_DIR] !== void 0) {
+    const dirPath = autoload[AUTOLOAD_MODULES_DIR];
+    await checkDirectory(dirPath, `autoload.${AUTOLOAD_MODULES_DIR}`);
+    modulesDir = dirPath;
+  }
+  const moduleDirs = modulesDir ? await getModuleDirs(modulesDir) : [];
+  for (const phase of AUTOLOAD_SUBDIRS) {
+    if (isRootAutoload) {
+      const dirPath = import_node_path.default.join(autoload, phase);
+      if (await checkDirectory(dirPath, void 0)) {
         await (0, import_js_autoload.invokeFromDir)(dirPath, app);
       }
+    } else if (autoload[phase] !== void 0) {
+      const dirPath = autoload[phase];
+      await checkDirectory(dirPath, `autoload.${phase}`);
+      await (0, import_js_autoload.invokeFromDir)(dirPath, app);
     }
-    return;
-  }
-  for (const subdir of AUTOLOAD_SUBDIRS) {
-    const dirPath = autoload[subdir];
-    if (dirPath === void 0) {
-      continue;
-    }
-    await checkDirectory(dirPath, `autoload.${subdir}`);
-    await (0, import_js_autoload.invokeFromDir)(dirPath, app);
+    await loadModulePhase(moduleDirs, phase, app);
   }
 }
 __name(loadAutoload, "loadAutoload");
