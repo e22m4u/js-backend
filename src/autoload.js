@@ -24,7 +24,7 @@ export const AUTOLOAD_SUBDIRS = [
 export const AUTOLOAD_MODULES_DIR = 'modules';
 
 /**
- * Суффиксы файлов-деклараций внутри модулей (фаза → суффикс).
+ * Суффиксы файлов-деклараций внутри модулей (фаза - суффикс).
  *
  * @type {Record<string, string>}
  */
@@ -42,6 +42,15 @@ export const MODULE_DECLARATION_SUFFIXES = {
  * @type {string[]}
  */
 const DECLARATION_EXTENSIONS = ['.js', '.mjs', '.cjs'];
+
+/**
+ * Суффиксы, похожие на суффиксы деклараций (то же слово в другом числе).
+ * Файл модуля с таким суффиксом ошибкой является сразу, а не молчаливым
+ * пропуском (решение 25).
+ *
+ * @type {Map<string, string>}
+ */
+const NEAR_MISS_SUFFIXES = createNearMissSuffixMap();
 
 /**
  * Допустимые ключи опции autoload.
@@ -167,6 +176,56 @@ function createDeclarationFilter(suffix) {
 }
 
 /**
+ * Создать карту «похожий суффикс - допустимый суффикс».
+ *
+ * @returns {Map<string, string>}
+ */
+function createNearMissSuffixMap() {
+  const nearMissSuffixes = new Map();
+  for (const suffix of Object.values(MODULE_DECLARATION_SUFFIXES)) {
+    const wrongSuffix = suffix.endsWith('s')
+      ? suffix.slice(0, -1)
+      : `${suffix}s`;
+    nearMissSuffixes.set(wrongSuffix, suffix);
+  }
+  return nearMissSuffixes;
+}
+
+/**
+ * Проверить файлы модуля на суффиксы, похожие на суффиксы деклараций.
+ * Такой файл не является декларацией, но и молча пропущен быть не должен.
+ *
+ * @param {string} moduleDir
+ * @returns {Promise<void>}
+ */
+async function validateModuleSuffixes(moduleDir) {
+  const entries = await fs.readdir(moduleDir, {withFileTypes: true});
+  for (const entry of entries) {
+    if (!entry.isFile()) {
+      continue;
+    }
+    const ext = path.extname(entry.name).toLowerCase();
+    if (!DECLARATION_EXTENSIONS.includes(ext)) {
+      continue;
+    }
+    const name = entry.name.slice(0, -ext.length);
+    for (const [wrongSuffix, suffix] of NEAR_MISS_SUFFIXES) {
+      if (!name.endsWith(`.${wrongSuffix}`)) {
+        continue;
+      }
+      const filePath = path.join(moduleDir, entry.name);
+      throw new InvalidArgumentError(
+        'File %v has the suffix %v, ' +
+          'but module declarations must use the suffix %v.',
+        filePath,
+        `.${wrongSuffix}${ext}`,
+        `.${suffix}${ext}`,
+      );
+    }
+  }
+}
+
+/**
  * Получить отсортированный список каталогов модулей.
  *
  * @param {string} modulesDir
@@ -225,6 +284,9 @@ export async function loadAutoload(autoload, app) {
     modulesDir = dirPath;
   }
   const moduleDirs = modulesDir ? await getModuleDirs(modulesDir) : [];
+  for (const moduleDir of moduleDirs) {
+    await validateModuleSuffixes(moduleDir);
+  }
   for (const phase of AUTOLOAD_SUBDIRS) {
     if (isRootAutoload) {
       const dirPath = path.join(autoload, phase);

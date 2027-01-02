@@ -173,6 +173,116 @@ describe('autoload', function () {
     }
   });
 
+  it('should reject a module file with a near-miss suffix', async function () {
+    const nearMissSuffixes = {
+      boots: 'boot',
+      datasources: 'datasource',
+      models: 'model',
+      resources: 'resource',
+      route: 'routes',
+    };
+    for (const [wrongSuffix, suffix] of Object.entries(nearMissSuffixes)) {
+      const root = await createTempDir();
+      try {
+        const filePath = path.join(
+          root,
+          AUTOLOAD_MODULES_DIR,
+          'task',
+          `task.${wrongSuffix}.js`,
+        );
+        await writeDeclaration(filePath, 'near-miss');
+        const {journal, app} = createJournalApp();
+        await expect(loadAutoload(root, app)).to.be.rejectedWith(
+          InvalidArgumentError,
+          `File "${filePath}" has the suffix ".${wrongSuffix}.js", ` +
+            `but module declarations must use the suffix ".${suffix}.js".`,
+        );
+        expect(journal).to.eql([]);
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    }
+  });
+
+  it('should reject a near-miss suffix with any declaration extension', async function () {
+    for (const ext of ['.mjs', '.cjs']) {
+      const root = await createTempDir();
+      try {
+        const filePath = path.join(
+          root,
+          AUTOLOAD_MODULES_DIR,
+          'task',
+          `task.models${ext}`,
+        );
+        await writeDeclaration(filePath, 'near-miss');
+        const {journal, app} = createJournalApp();
+        await expect(loadAutoload(root, app)).to.be.rejectedWith(
+          InvalidArgumentError,
+          `File "${filePath}" has the suffix ".models${ext}", ` +
+            `but module declarations must use the suffix ".model${ext}".`,
+        );
+        expect(journal).to.eql([]);
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    }
+  });
+
+  it('should ignore files that only look like near-miss declarations', async function () {
+    const root = await createTempDir();
+    try {
+      const moduleDir = path.join(root, AUTOLOAD_MODULES_DIR, 'task');
+      await writeDeclaration(
+        path.join(moduleDir, 'task.model.js'),
+        'task.model',
+      );
+      // имя без префикса не является суффиксом декларации
+      await writeDeclaration(path.join(moduleDir, 'models.js'), 'models');
+      // тестовая приставка перед расширением
+      await writeDeclaration(
+        path.join(moduleDir, 'task.routes.spec.js'),
+        'routes.spec',
+      );
+      // подкаталоги модуля не обходятся
+      await writeDeclaration(
+        path.join(moduleDir, 'helpers', 'task.models.js'),
+        'helpers.models',
+      );
+      // файл с другим расширением не является декларацией
+      await fs.writeFile(
+        path.join(moduleDir, 'task.models.ts'),
+        'export default app => {};\n',
+      );
+      const {journal, app} = createJournalApp();
+      await loadAutoload(root, app);
+      expect(journal).to.eql(['task.model']);
+    } finally {
+      await fs.rm(root, {recursive: true, force: true});
+    }
+  });
+
+  it('should reject a near-miss suffix before loading any declaration', async function () {
+    const root = await createTempDir();
+    try {
+      const modulesDir = path.join(root, AUTOLOAD_MODULES_DIR);
+      await writeDeclaration(
+        path.join(modulesDir, 'a', 'a.model.js'),
+        'a.model',
+      );
+      await writeDeclaration(
+        path.join(modulesDir, 'b', 'b.route.js'),
+        'b.route',
+      );
+      const {journal, app} = createJournalApp();
+      await expect(loadAutoload(root, app)).to.be.rejectedWith(
+        InvalidArgumentError,
+      );
+      expect(journal).to.eql([]);
+    } finally {
+      await fs.rm(root, {recursive: true, force: true});
+    }
+  });
+
   it('should load a linear structure without the modules directory', async function () {
     const root = await createTempDir();
     try {

@@ -27,7 +27,7 @@ npm run dev
 - пароль: `admin`.
 
 Создание администратора выполняется в lifecycle-хуке `afterBuild`, который
-регистрируется в `src/boot/bootstrap-admin.js`. Поэтому `await app.build()`
+регистрируется в `src/modules/user/user.boot.js`. Поэтому `await app.build()`
 завершается только после создания администратора, а ошибка bootstrap
 отклоняет сборку и не позволяет запустить сервер.
 
@@ -107,28 +107,30 @@ Authorization: Bearer <accessToken>
 
 Проверка токена и роли выполняется локальными хуками `preHandler`:
 
-- `src/hooks/require-auth.js` - `requireAuth(ctx)` проверяет bearer-токен,
-  находит пользователя и записывает `ctx.state.user` и
+- `src/modules/auth/hooks/require-auth.js` - `requireAuth(ctx)` проверяет
+  bearer-токен, находит пользователя и записывает `ctx.state.user` и
   `ctx.state.accessToken`. Экземпляр приложения берется из контейнера
   запроса (`ctx.container.get(Application)`), поэтому хук не нуждается в
   фабрике и используется как обычная функция. Повторный вызов хука не
   выполняет запросы к репозиториям;
-- `src/hooks/require-role.js` - `requireRole(roleName)` вызывает
-  `requireAuth` и проверяет наличие роли у текущего пользователя.
+- `src/modules/auth/hooks/require-role.js` - `requireRole(roleName)`
+  вызывает `requireAuth` и проверяет наличие роли у текущего пользователя.
 
-Хуки подключаются в декларациях ресурсов и операций: `preHandler: requireAuth`
-в `src/resources/auth.js` и `preHandler: requireRole(USER_ROLES.ADMIN)` в
-`src/resources/user.js` и `src/resources/role.js`. Хук создается один раз
-на уровне модуля, поэтому фабрика `requireRole` не вызывается на каждый
-запрос.
+Хуки подключаются в декларациях ресурсов и операций:
+`preHandler: requireAuth` в `src/modules/auth/auth.resource.js` и
+`preHandler: requireRole(USER_ROLES.ADMIN)` в
+`src/modules/user/user.resource.js` и `src/modules/role/role.resource.js`.
+Хук создается один раз на уровне модуля, поэтому фабрика `requireRole` не
+вызывается на каждый запрос.
 
 ### Хеширование пароля при записи
 
 Ресурс `user` переопределяет встроенные операции `create`, `patchById` и
 `replaceById`, добавляя локальный хук `preHandler`
-(`src/resources/user.js`). Хук заменяет поле `password` тела запроса на
-его `scrypt`-хеш, поэтому клиент передает пароль в открытом виде, а в
-ответах поле отсутствует из-за опции `hidden`.
+(`src/modules/user/utils/hash-password-in-body.js`). Хук заменяет поле
+`password` тела запроса на его `scrypt`-хеш, поэтому клиент передает
+пароль в открытом виде, а в ответах поле отсутствует из-за опции
+`hidden`.
 
 *i. Встроенные операции и их переопределение описаны в README фреймворка
 [@e22m4u/js-backend](https://github.com/e22m4u/js-backend#readme).*
@@ -148,7 +150,7 @@ Authorization: Bearer <accessToken>
 | `/api/roles`, `/api/roles/:id`, `/api/roles/count` | роль `admin` | управление ролями |
 
 *i. Маршрут `GET /` объявлен методом `defineRoute` в
-`src/routes/main.js`. Префикс `basePath` к таким маршрутам не
+`src/modules/app/main.routes.js`. Префикс `basePath` к таким маршрутам не
 применяется, поэтому служебный ответ доступен в корне, а не по адресу
 `/api`.*
 
@@ -171,46 +173,45 @@ curl http://localhost:3000/api/users -H "Authorization: Bearer $TOKEN"
 
 Swagger UI доступен по адресу `/docs`, документ OpenAPI - по адресу
 `/openapi.json`. Эти адреса не входят в `basePath`. Раздача Swagger UI
-объявлена статическими маршрутами в `src/routes/docs.js`. В документе
-объявлена схема безопасности `bearerAuth` в `components.securitySchemes`.
+объявлена статическими маршрутами в `src/modules/app/docs.routes.js`. В
+документе объявлена схема безопасности `bearerAuth` в
+`components.securitySchemes`.
 
 ## Структура проекта
 
 ```txt
 .
 ├── src
-│   ├── boot
-│   │   └── bootstrap-admin.js
-│   ├── constants
-│   │   └── user-roles.js
-│   ├── datasources
-│   │   └── db.js
-│   ├── hooks
-│   │   ├── require-auth.js
-│   │   └── require-role.js
-│   ├── models
-│   │   ├── access-token.js
-│   │   ├── role.js
-│   │   └── user.js
-│   ├── resources
-│   │   ├── auth.js
-│   │   ├── role.js
-│   │   └── user.js
-│   ├── routes
-│   │   ├── docs.js
-│   │   └── main.js
-│   ├── use-cases
-│   │   ├── access-token
-│   │   │   ├── find-access-token.js
-│   │   │   ├── hash-access-token.js
-│   │   │   ├── issue-access-token.js
-│   │   │   └── revoke-access-token.js
-│   │   └── user-password
-│   │       ├── hash-user-password.js
-│   │       └── verify-user-password.js
-│   └── utils
-│       ├── create-http-error.js
-│       └── get-bearer-token.js
+│   └── modules
+│       ├── app
+│       │   ├── db.datasource.js
+│       │   ├── docs.routes.js
+│       │   └── main.routes.js
+│       ├── auth
+│       │   ├── access-token.model.js
+│       │   ├── auth.resource.js
+│       │   ├── hooks
+│       │   │   ├── require-auth.js
+│       │   │   └── require-role.js
+│       │   └── utils
+│       │       ├── create-http-error.js
+│       │       ├── find-access-token.js
+│       │       ├── get-bearer-token.js
+│       │       ├── hash-access-token.js
+│       │       ├── hash-user-password.js
+│       │       ├── issue-access-token.js
+│       │       ├── revoke-access-token.js
+│       │       └── verify-user-password.js
+│       ├── role
+│       │   ├── role.model.js
+│       │   ├── role.resource.js
+│       │   └── user-roles.js
+│       └── user
+│           ├── user.boot.js
+│           ├── user.model.js
+│           ├── user.resource.js
+│           └── utils
+│               └── hash-password-in-body.js
 ├── swagger
 │   └── index.html
 ├── index.js
@@ -220,21 +221,20 @@ Swagger UI доступен по адресу `/docs`, документ OpenAPI 
 | файл или каталог | назначение |
 |---|---|
 | `index.js` | опции приложения, сборка и запуск HTTP-сервера |
-| `src/boot` | создание администратора в хуке `afterBuild` |
-| `src/constants` | имена ролей |
-| `src/datasources` | источник данных `db` с адаптером `memory` |
-| `src/hooks` | хуки `requireAuth` и `requireRole` |
-| `src/models` | модели `user`, `role` и `accessToken` |
-| `src/resources` | ресурсы `auth`, `user` и `role` |
-| `src/routes` | служебный маршрут и статические маршруты Swagger UI |
-| `src/use-cases` | функции аутентификации, access-токенов и паролей |
-| `src/utils` | извлечение bearer-токена и создание HTTP-ошибок |
+| `src/modules/app` | источник данных `db`, служебный маршрут и маршруты Swagger UI |
+| `src/modules/auth` | модель `accessToken`, ресурс `auth`, хуки и утилиты токенов и паролей |
+| `src/modules/role` | модель и ресурс `role`, имена ролей |
+| `src/modules/user` | модель и ресурс `user`, создание администратора, хеширование пароля |
 | `swagger/index.html` | страница Swagger UI |
 
-Файлы в `src/` загружаются автоматически (`autoload`): каждый файл
-экспортирует default-функцию, которая получает экземпляр `app` и вызывает
-`define*`. Каталог `boot` загружается первым, затем `datasources`,
-`models`, `resources` и `routes`.
+Файлы в `src/modules` загружаются автоматически (`autoload`). Каждый
+модуль - это каталог `src/modules/<name>`, а декларациями считаются
+только файлы с суффиксами `*.boot.js`, `*.datasource.js`, `*.model.js`,
+`*.resource.js` и `*.routes.js`. Такой файл экспортирует default-функцию,
+которая получает экземпляр `app` и вызывает `define*`. Фазы выполняются
+в порядке `boot`, `datasources`, `models`, `resources` и `routes`, а
+внутри фазы модули обходятся по алфавиту. Каталоги `hooks` и `utils`
+загрузчик не читает, их файлы подключаются через `import` из деклараций.
 
 *i. Описание фреймворка, опции приложения и методы `define*` приведены в
 README пакета

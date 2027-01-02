@@ -1,7 +1,7 @@
 import {Application} from '@e22m4u/js-backend';
 import {getBearerToken} from '../utils/get-bearer-token.js';
 import {createHttpError} from '../utils/create-http-error.js';
-import {findAccessToken} from '../use-cases/access-token/find-access-token.js';
+import {findAccessToken} from '../utils/find-access-token.js';
 
 /**
  * Hook that requires a valid access token and exposes the current user and

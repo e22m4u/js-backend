@@ -1,5 +1,5 @@
-import {requireRole} from '../hooks/require-role.js';
-import {USER_ROLES} from '../constants/user-roles.js';
+import {requireRole} from '../auth/hooks/require-role.js';
+import {USER_ROLES} from './user-roles.js';
 
 export default app => {
   app.defineResource({

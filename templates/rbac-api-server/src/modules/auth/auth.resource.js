@@ -1,9 +1,9 @@
 import {DataType} from '@e22m4u/js-backend';
-import {requireAuth} from '../hooks/require-auth.js';
-import {createHttpError} from '../utils/create-http-error.js';
-import {issueAccessToken} from '../use-cases/access-token/issue-access-token.js';
-import {revokeAccessToken} from '../use-cases/access-token/revoke-access-token.js';
-import {verifyUserPassword} from '../use-cases/user-password/verify-user-password.js';
+import {requireAuth} from './hooks/require-auth.js';
+import {createHttpError} from './utils/create-http-error.js';
+import {issueAccessToken} from './utils/issue-access-token.js';
+import {revokeAccessToken} from './utils/revoke-access-token.js';
+import {verifyUserPassword} from './utils/verify-user-password.js';
 
 export default app => {
   app.defineResource({

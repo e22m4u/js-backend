@@ -1,6 +1,6 @@
-import {USER_ROLES} from '../constants/user-roles.js';
+import {USER_ROLES} from '../role/user-roles.js';
 import {ApplicationHookType} from '@e22m4u/js-backend';
-import {hashUserPassword} from '../use-cases/user-password/hash-user-password.js';
+import {hashUserPassword} from '../auth/utils/hash-user-password.js';
 
 /**
  * Ensure the default admin role and admin user exist.
