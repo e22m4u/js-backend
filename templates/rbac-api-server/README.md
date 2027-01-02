@@ -114,13 +114,13 @@ Authorization: Bearer <accessToken>
   фабрике и используется как обычная функция. Повторный вызов хука не
   выполняет запросы к репозиториям;
 - `src/hooks/require-role.js` - `requireRole(roleName)` вызывает
-  `requireAuth` и проверяет наличие роли у текущего пользователя;
-- `src/hooks/require-admin.js` - готовый хук `requireAdmin`, созданный
-  через `requireRole` для роли `admin`.
+  `requireAuth` и проверяет наличие роли у текущего пользователя.
 
 Хуки подключаются в декларациях ресурсов и операций: `preHandler: requireAuth`
-в `src/resources/auth.js` и `preHandler: requireAdmin` в
-`src/resources/user.js` и `src/resources/role.js`.
+в `src/resources/auth.js` и `preHandler: requireRole(USER_ROLES.ADMIN)` в
+`src/resources/user.js` и `src/resources/role.js`. Хук создается один раз
+на уровне модуля, поэтому фабрика `requireRole` не вызывается на каждый
+запрос.
 
 ### Хеширование пароля при записи
 
@@ -186,7 +186,6 @@ Swagger UI доступен по адресу `/docs`, документ OpenAPI 
 │   ├── datasources
 │   │   └── db.js
 │   ├── hooks
-│   │   ├── require-admin.js
 │   │   ├── require-auth.js
 │   │   └── require-role.js
 │   ├── models
@@ -224,7 +223,7 @@ Swagger UI доступен по адресу `/docs`, документ OpenAPI 
 | `src/boot` | создание администратора в хуке `afterBuild` |
 | `src/constants` | имена ролей |
 | `src/datasources` | источник данных `db` с адаптером `memory` |
-| `src/hooks` | хуки `requireAuth`, `requireRole` и `requireAdmin` |
+| `src/hooks` | хуки `requireAuth` и `requireRole` |
 | `src/models` | модели `user`, `role` и `accessToken` |
 | `src/resources` | ресурсы `auth`, `user` и `role` |
 | `src/routes` | служебный маршрут и статические маршруты Swagger UI |

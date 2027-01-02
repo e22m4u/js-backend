@@ -1,4 +1,5 @@
-import {requireAdmin} from '../hooks/require-admin.js';
+import {requireRole} from '../hooks/require-role.js';
+import {USER_ROLES} from '../constants/user-roles.js';
 import {hashUserPassword} from '../use-cases/user-password/hash-user-password.js';
 
 /**
@@ -19,7 +20,7 @@ async function hashPasswordInBody(ctx) {
 export default app => {
   app.defineResource({
     model: 'user',
-    preHandler: requireAdmin,
+    preHandler: requireRole(USER_ROLES.ADMIN),
     overrides: {
       create: {preHandler: hashPasswordInBody},
       patchById: {preHandler: hashPasswordInBody},
