@@ -25,9 +25,9 @@ export type ApplicationOptions = {
    */
   requestBodyBytesLimit?: number;
   /**
-   * Media types whose body is not parsed (defaults to
-   * `['application/octet-stream', 'multipart/form-data']`).
-   * A given list extends the defaults.
+   * Media types whose body is not parsed (defaults to an empty list).
+   * A given list is the complete set of ignored media types; bodies of
+   * other types without a parser get the `415` status.
    */
   ignoredMediaTypes?: string[];
   openApi?:

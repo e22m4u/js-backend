@@ -2218,10 +2218,7 @@ __name(applyBasePath, "applyBasePath");
 
 // src/application-helpers/normalize-option-helpers.js
 var DEFAULT_REQUEST_BODY_BYTES_LIMIT = 512 * 1024;
-var DEFAULT_IGNORED_MEDIA_TYPES = [
-  "application/octet-stream",
-  "multipart/form-data"
-];
+var DEFAULT_IGNORED_MEDIA_TYPES = [];
 function normalizeBasePathOption(value) {
   if (value === void 0) {
     return "";

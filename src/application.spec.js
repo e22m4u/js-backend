@@ -409,7 +409,7 @@ describe('Application', function () {
       });
     });
 
-    it('should ignore application/octet-stream and multipart/form-data by default', async function () {
+    it('should reject unsupported media types by default', async function () {
       const app = createBasicUserApp();
       await app.build();
       await withServer(app, async base => {
@@ -422,17 +422,19 @@ describe('Application', function () {
             headers: {'content-type': mediaType},
             body: 'raw body',
           });
-          expect(response.status, mediaType).to.equal(400);
+          expect(response.status, mediaType).to.equal(415);
           const body = await response.json();
-          expect(body.error.message, mediaType).to.include(
-            'Request body validation failed',
+          expect(body.error.message, mediaType).to.equal(
+            `Media type "${mediaType}" is not supported.`,
           );
         }
       });
     });
 
-    it('should leave the request stream readable for an ignored media type', async function () {
-      const app = new Application();
+    it('should leave the request stream readable for an explicitly ignored media type', async function () {
+      const app = new Application({
+        ignoredMediaTypes: ['multipart/form-data'],
+      });
       app.defineRoute({
         method: 'POST',
         path: '/upload',
@@ -456,14 +458,13 @@ describe('Application', function () {
       });
     });
 
-    it('should extend the default ignored media types with a given list', async function () {
+    it('should normalize the given ignored media types list', async function () {
       const app = createBasicUserApp({
         ignoredMediaTypes: ['TEXT/PLAIN', 'multipart/form-data'],
       });
       expect(app.getService(TrieRouterOptions).ignoredMediaTypes).to.eql([
-        'application/octet-stream',
-        'multipart/form-data',
         'text/plain',
+        'multipart/form-data',
       ]);
       await app.build();
       await withServer(app, async base => {
@@ -478,12 +479,9 @@ describe('Application', function () {
       });
     });
 
-    it('should keep the default ignored media types for an empty list', function () {
+    it('should treat an empty list as no ignored media types', function () {
       const app = new Application({ignoredMediaTypes: []});
-      expect(app.getService(TrieRouterOptions).ignoredMediaTypes).to.eql([
-        'application/octet-stream',
-        'multipart/form-data',
-      ]);
+      expect(app.getService(TrieRouterOptions).ignoredMediaTypes).to.eql([]);
     });
 
     it('should reject an invalid ignoredMediaTypes', function () {

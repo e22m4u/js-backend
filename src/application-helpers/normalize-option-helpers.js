@@ -17,12 +17,13 @@ export const DEFAULT_REQUEST_BODY_BYTES_LIMIT = 512 * 1024;
 /**
  * Типы содержимого тела, игнорируемые по умолчанию.
  *
+ * Список пуст: тела без парсера (в том числе `application/octet-stream`
+ * и `multipart/form-data`) получают статус `415`, а игнорирование
+ * объявляется явно опцией `ignoredMediaTypes`.
+ *
  * @type {string[]}
  */
-export const DEFAULT_IGNORED_MEDIA_TYPES = [
-  'application/octet-stream',
-  'multipart/form-data',
-];
+export const DEFAULT_IGNORED_MEDIA_TYPES = [];
 
 /**
  * Нормализовать basePath.
@@ -185,8 +186,9 @@ export function normalizeRequestBodyBytesLimitOption(value) {
 /**
  * Нормализовать опцию ignoredMediaTypes.
  *
- * Пользовательский список дополняет список по умолчанию: типы
- * `application/octet-stream` и `multipart/form-data` игнорируются всегда.
+ * Переданный список приводится к нижнему регистру и дедуплицируется;
+ * значения по умолчанию отсутствуют, поэтому игнорирование типов
+ * содержимого является явным.
  *
  * @param {*} value
  * @returns {string[]}

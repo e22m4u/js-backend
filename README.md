@@ -40,6 +40,8 @@ Backend-фреймворк для Node.js: источники данных, мо
 - [Маршрут](#маршрут)
   - [Контекст запроса](#контекст-запроса)
   - [Статический маршрут](#статический-маршрут)
+- [Загрузка файлов](#загрузка-файлов)
+  - [Схема OpenAPI](#схема-openapi)
 - [CORS](#cors)
 - [Опции приложения](#опции-приложения)
 - [Сервис-контейнер](#сервис-контейнер)
@@ -856,32 +858,30 @@ export default app => {
 `tags`, ...). Неуказанные поля остаются сгенерированными, а сам объект
 проверяется `OADocumentBuilder` в `build()`.
 
+**Пример**
+
+Операция `activate` получает собственные `summary` и `description`,
+а описание тела из `body` и ответ остаются сгенерированными.
+
 ```js
 app.defineResource({
-  model: 'file',
+  model: 'user',
+  path: '/users',
   operations: {
-    uploadContent: {
+    activate: {
       method: 'POST',
-      path: '/:id/content',
+      path: '/:id/activate',
       params: {id: DataType.NUMBER},
+      body: {reason: {type: DataType.STRING, required: true}},
+      returns: 'user',
       openApi: {
-        summary: 'Загрузка содержимого файла',
-        requestBody: {
-          required: true,
-          content: {
-            'multipart/form-data': {
-              schema: {
-                type: 'object',
-                properties: {file: {type: 'string', format: 'binary'}},
-                required: ['file'],
-              },
-            },
-          },
-        },
+        summary: 'Активация пользователя',
+        description: 'Устанавливает признак active указанной записи.',
       },
       handler: async ctx => {
-        // тело multipart не разбирается, поэтому поток читается вручную
-        return {id: ctx.params.id};
+        return app
+          .getRepository('user')
+          .patchById(ctx.params.id, {active: true});
       },
     },
   },
@@ -890,6 +890,9 @@ app.defineResource({
 
 *i. Поле `openApi` доступно и в `overrides`, например
 `overrides: {create: {openApi: {summary: 'Создать пользователя'}}}`.*
+
+*i. Описание тела загрузки файла в поле `requestBody` приведено в разделе
+[Загрузка файлов](#загрузка-файлов).*
 
 ### Переопределение операций
 
@@ -1091,48 +1094,22 @@ export default app => {
 включает маршрут в документ: сгенерированное описание содержит параметры
 `params` и `query`, тело запроса из `body` и ответ `200`, а объект в
 `openApi` поверхностно переопределяет верхнеуровневые поля операции.
-Так Swagger UI получает форму загрузки файла:
 
 ```js
-import {Readable} from 'node:stream';
-
 export default app => {
   app.defineRoute({
-    method: 'POST',
-    path: '/files/:id/content',
-    params: {id: DataType.NUMBER},
-    openApi: {
-      summary: 'Загрузка содержимого файла',
-      requestBody: {
-        required: true,
-        content: {
-          'multipart/form-data': {
-            schema: {
-              type: 'object',
-              properties: {file: {type: 'string', format: 'binary'}},
-              required: ['file'],
-            },
-          },
-        },
-      },
-    },
-    handler: async ctx => {
-      const request = new Request('http://localhost/', {
-        method: 'POST',
-        headers: {'content-type': ctx.headers['content-type']},
-        body: Readable.toWeb(ctx.request),
-        duplex: 'half',
-      });
-      const formData = await request.formData();
-      return {id: ctx.params.id, name: formData.get('file').name};
-    },
+    method: 'GET',
+    path: '/health',
+    openApi: {summary: 'Проверка доступности сервиса'}, // или openApi: true
+    handler: () => ({status: 'ok'}),
   });
 };
 ```
 
-*i. Тело с типом `multipart/form-data` не разбирается, поэтому поток
-`ctx.request` читается в обработчике. Ошибки декларации `openApi`
-возникают в `defineRoute`, а ошибки полей объекта - в `build()`.*
+*i. Пример маршрута загрузки файла с описанием `multipart/form-data`
+приведен в разделе [Загрузка файлов](#загрузка-файлов). Ошибки декларации
+`openApi` возникают в `defineRoute`, а ошибки полей объекта - в
+`build()`.*
 
 ### Контекст запроса
 
@@ -1227,6 +1204,172 @@ OpenAPI и хуки к статическим маршрутам не приме
 отдаваться после успешного `build()`. CORS включается опцией `cors`
 приложения и применяется ко всем маршрутам (см. [CORS](#cors)).
 
+## Загрузка файлов
+
+Тело запроса разбирается только для типов `text/plain` и `application/json`.
+Запрос с типом `multipart/form-data` получает статус `415`, пока тип не указан
+в опции `ignoredMediaTypes` приложения
+(см. [Опции приложения](#опции-приложения)).
+
+```js
+new Application({
+  autoload: '/app/src',
+  ignoredMediaTypes: ['multipart/form-data'],
+});
+```
+
+Игнорируемый тип не разбирается маршрутизатором, поэтому `ctx.body` остается
+`undefined`, поток `ctx.request` передается обработчику без чтения, а
+лимит `requestBodyBytesLimit` не проверяется.
+
+**Пример маршрута**
+
+```js
+import {createWriteStream} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import {Readable} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
+
+export default app => {
+  app.defineRoute({
+    method: 'POST',
+    path: '/files/upload',
+    // OpenAPI схема (опционально)
+    openApi: {
+      summary: 'Загрузка файла',
+      requestBody: {
+        required: true,
+        content: {
+          'multipart/form-data': {
+            schema: {
+              type: 'object',
+              properties: {file: {type: 'string', format: 'binary'}},
+              required: ['file'],
+            },
+          },
+        },
+      },
+    },
+    // Поле `body` в декларации на загрузку файлов не объявляется,
+    // иначе запрос получит статус `400` с ошибкой валидации.
+    // Тот же подход применяется к типу `application/octet-stream`.
+    handler: async ctx => {
+      const request = new Request('http://localhost/', {
+        method: 'POST',
+        headers: {'content-type': ctx.headers['content-type']},
+        body: Readable.toWeb(ctx.request),
+        duplex: 'half',
+      });
+      // Метод `Request.formData()` читает поток целиком в память,
+      // поэтому размер загружаемых данных стоит ограничить в обработчике
+      // до его вызова, например подсчетом байтов или проверкой заголовка
+      // `content-length`, а при превышении выбрасывать исключение
+      // со свойством `statusCode` равным `413`.
+      const formData = await request.formData();
+      const file = formData.get('file');
+      const path = '/app/uploads/' + randomUUID();
+      await pipeline(file.stream(), createWriteStream(path));
+      return {name: file.name, size: file.size};
+    },
+  });
+};
+```
+
+*i. Маршрут попадает в OpenAPI-документ только при заданной опции
+`openApi`, а схема тела задается в ней же.*
+
+**Пример операции**
+
+```js
+import {Readable} from 'node:stream';
+
+export default app => {
+  app.defineResource({
+    model: 'file',
+    operations: {
+      upload: {
+        method: 'POST',
+        path: '/upload',
+        returns: 'file',
+        status: 201,
+        // OpenAPI схема (опционально)
+        openApi: {
+          summary: 'Загрузка файла',
+          requestBody: {
+            required: true,
+            content: {
+              'multipart/form-data': {
+                schema: {
+                  type: 'object',
+                  properties: {file: {type: 'string', format: 'binary'}},
+                  required: ['file'],
+                },
+              },
+            },
+          },
+        },
+        handler: async ctx => {
+          const request = new Request('http://localhost/', {
+            method: 'POST',
+            headers: {'content-type': ctx.headers['content-type']},
+            body: Readable.toWeb(ctx.request),
+            duplex: 'half',
+          });
+          const formData = await request.formData();
+          const file = formData.get('file');
+          return app
+            .getRepository('file')
+            .create({name: file.name, size: file.size});
+        },
+      },
+    },
+  });
+};
+```
+
+*i. Операция `upload` объявлена с путем `/upload` относительно пути
+ресурса, поэтому запрос отправляется на `POST /files/upload`. Модель `file`
+объявляется в каталоге `models` с полями `name` и `size`.*
+
+*i. Пример ограничен созданием записи с метаданными, содержимое файла не
+сохраняется.*
+
+### Схема OpenAPI
+
+Обычно схема тела в OpenAPI-документе формируется по полю `body`, которое
+в таких операциях (загрузка файла) не объявляется, поэтому `requestBody`
+задается в поле `openApi`. Объект `openApi` поверхностно переопределяет
+верхнеуровневые поля операции, и указанный `requestBody` полностью заменяет
+сгенерированное описание тела. Формат `binary` включает в Swagger UI
+выбор файла, а массив свойств этого формата позволяет передать
+несколько файлов.
+
+```js
+openApi: {
+  requestBody: {
+    required: true,
+    content: {
+      'multipart/form-data': {
+        schema: {
+          type: 'object',
+          properties: {
+            files: {
+              type: 'array',
+              items: {type: 'string', format: 'binary'},
+            },
+          },
+          required: ['files'],
+        },
+      },
+    },
+  },
+},
+```
+
+Ответ операции документируется по полям `returns` и `status`, поэтому
+пример операции описывает ответ `201` со схемой модели `file`, а пример
+маршрута описывает ответ `200`.
+
 ## CORS
 
 Опция `cors` включает кросс-доменные запросы для всех запросов
@@ -1299,10 +1442,10 @@ constructor(options?: ApplicationOptions);
 - `requestBodyBytesLimit: number` лимит размера тела запроса в байтах,
   по умолчанию `512 * 1024` (512 КБ), значение `0` отключает лимит;
 - `ignoredMediaTypes: string[]` типы содержимого тела, которые не
-  разбираются, по умолчанию
-  `['application/octet-stream', 'multipart/form-data']`. Переданный список
-  **дополняет** значения по умолчанию: отключить игнорирование этих двух
-  типов нельзя.
+  разбираются (по умолчанию пустой массив). Список приводится к нижнему
+  регистру и дедуплицируется. Типы без
+  парсера, в том числе `application/octet-stream` и `multipart/form-data`,
+  отвечают статусом `415` (см. [Ограничения](#ограничения)).
 
 **Пример**
 
@@ -2044,44 +2187,13 @@ OpenAPI-документ отключен по умолчанию. Включе�
   тела и список игнорируемых типов содержимого.
 
 - **Игнорируемые типы содержимого.**  
-  Тело запроса с типом из `ignoredMediaTypes` (по умолчанию
-  `application/octet-stream` и `multipart/form-data`) не разбирается:
-  `ctx.body` остаётся `undefined`, а лимит размера тела не проверяется.
-  Для модельных маршрутов это даёт статус `400` с ошибкой валидации
-  `body`, а не `415`. Пользовательский список дополняет значения по
-  умолчанию, поэтому вернуть `415` для этих двух типов нельзя. Чтобы
-  принять файл, объявите маршрут через `defineRoute` и прочитайте поток
-  `ctx.request` самостоятельно; опция `openApi` добавит маршрут в
-  OpenAPI-документ, чтобы Swagger UI показал форму загрузки:
-
-  ```js
-  app.defineRoute({
-    method: 'POST',
-    path: '/upload',
-    openApi: {
-      summary: 'Загрузка файла',
-      requestBody: {
-        required: true,
-        content: {
-          'multipart/form-data': {
-            schema: {
-              type: 'object',
-              properties: {file: {type: 'string', format: 'binary'}},
-              required: ['file'],
-            },
-          },
-        },
-      },
-    },
-    handler: async ctx => {
-      const chunks = [];
-      for await (const chunk of ctx.request) {
-        chunks.push(chunk);
-      }
-      return {bytes: Buffer.concat(chunks).length};
-    },
-  });
-  ```
+  Разбираются только `text/plain` и `application/json`, поэтому по
+  умолчанию тело с типом `application/octet-stream` или
+  `multipart/form-data` получает статус `415`. Опция `ignoredMediaTypes`
+  по умолчанию пуста. Тело игнорируемого типа не разбирается, `ctx.body`
+  остается `undefined`, а лимит `requestBodyBytesLimit` не проверяется.
+  Порядок настройки загрузки файлов приведен в разделе
+  [Загрузка файлов](#загрузка-файлов).
 
 - **Уникальность свойства.**  
   Нарушение опции `unique` возвращает статус `500`, а не `409`.
