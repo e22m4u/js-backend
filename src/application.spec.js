@@ -484,6 +484,19 @@ describe('Application', function () {
       expect(app.getService(TrieRouterOptions).ignoredMediaTypes).to.eql([]);
     });
 
+    it('should replace the default list with the given one', function () {
+      const byDefault = new Application();
+      expect(byDefault.getService(TrieRouterOptions).ignoredMediaTypes).to.eql(
+        [],
+      );
+      const app = new Application({
+        ignoredMediaTypes: ['TEXT/PLAIN', 'text/plain'],
+      });
+      expect(app.getService(TrieRouterOptions).ignoredMediaTypes).to.eql([
+        'text/plain',
+      ]);
+    });
+
     it('should reject an invalid ignoredMediaTypes', function () {
       ['multipart/form-data', null, [42], [''], [[]]].forEach(value => {
         expect(() => new Application({ignoredMediaTypes: value})).to.throw(

@@ -17,9 +17,9 @@ export const DEFAULT_REQUEST_BODY_BYTES_LIMIT = 512 * 1024;
 /**
  * Типы содержимого тела, игнорируемые по умолчанию.
  *
- * Список пуст: тела без парсера (в том числе `application/octet-stream`
- * и `multipart/form-data`) получают статус `415`, а игнорирование
- * объявляется явно опцией `ignoredMediaTypes`.
+ * Список пуст: тела без парсера получают статус `415`, а игнорирование
+ * объявляется явно опцией `ignoredMediaTypes`. Значение используется
+ * только при отсутствии опции, переданный список заменяет его целиком.
  *
  * @type {string[]}
  */
@@ -186,9 +186,10 @@ export function normalizeRequestBodyBytesLimitOption(value) {
 /**
  * Нормализовать опцию ignoredMediaTypes.
  *
- * Переданный список приводится к нижнему регистру и дедуплицируется;
- * значения по умолчанию отсутствуют, поэтому игнорирование типов
- * содержимого является явным.
+ * Переданный список приводится к нижнему регистру и дедуплицируется.
+ * Список заменяет значения по умолчанию, а не дополняет их: значений
+ * по умолчанию нет, поэтому игнорирование типов содержимого является
+ * явным.
  *
  * @param {*} value
  * @returns {string[]}
@@ -204,7 +205,7 @@ export function normalizeIgnoredMediaTypesOption(value) {
       value,
     );
   }
-  const mediaTypes = DEFAULT_IGNORED_MEDIA_TYPES.slice();
+  const mediaTypes = [];
   value.forEach((mediaType, index) => {
     if (typeof mediaType !== 'string' || mediaType === '') {
       throw new InvalidArgumentError(

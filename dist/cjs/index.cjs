@@ -2349,7 +2349,7 @@ function normalizeIgnoredMediaTypesOption(value) {
       value
     );
   }
-  const mediaTypes = DEFAULT_IGNORED_MEDIA_TYPES.slice();
+  const mediaTypes = [];
   value.forEach((mediaType, index) => {
     if (typeof mediaType !== "string" || mediaType === "") {
       throw new import_js_repository27.InvalidArgumentError(
