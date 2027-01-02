@@ -15,6 +15,7 @@ export {
 } from './models/index.js';
 
 export {RouterHookType} from '@e22m4u/js-trie-router';
+export {TrieRouterCors} from '@e22m4u/js-trie-router-cors';
 export {Service, ServiceContainer} from '@e22m4u/js-service';
 
 export {

@@ -1,5 +1,6 @@
 import {IncomingMessage, ServerResponse} from 'node:http';
 import {Service, ServiceContainer} from '@e22m4u/js-service';
+import {TrieRouterCorsOptions} from '@e22m4u/js-trie-router-cors';
 import {RouterHook, RouterHookType} from '@e22m4u/js-trie-router';
 import {Repository, DatasourceDefinition} from '@e22m4u/js-repository';
 
@@ -36,6 +37,13 @@ export type ApplicationOptions = {
         path?: string;
         [key: string]: unknown;
       };
+  /**
+   * CORS: `true` enables it with the `{origin: true}` options,
+   * an Object is passed to `TrieRouterCors` as is, `false` disables it.
+   * CORS is applied in `handleRequest` before static routes and the router,
+   * so it covers static files as well.
+   */
+  cors?: boolean | TrieRouterCorsOptions;
   preHandler?: OperationHook | OperationHook[];
   postHandler?: OperationHook | OperationHook[];
   autoload?:

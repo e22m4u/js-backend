@@ -382,6 +382,9 @@ meta.openApi = {
   `HttpStaticRouter` до `TrieRouter`; к статическим маршрутам не применяются
   `basePath`, OpenAPI и хуки, а конфликты с `TrieRouter` не проверяются в
   плане `build()` (при отсутствии файла запрос уходит в `TrieRouter`).
+  CORS хуком не является: он включается опцией `cors` и применяется
+  методом `applyCors` в `Application.handleRequest` до `HttpStaticRouter`
+  (решение 24).
 - **Автозагрузка - это `@e22m4u/js-autoload`**: загрузка нерекурсивная,
   берутся только `.js/.mjs/.cjs`, пропускаются `*.test.js`, `*.spec.js` и
   каталоги, файлы сортируются по имени, вызываются только `export default`
@@ -712,6 +715,38 @@ meta.openApi = {
     `urlPath`/`fsPath`. Верхнеуровневая опция `description` удалена: она
     дублировала `openApi.description`, а `openApi` уже даёт приоритет
     пользователю (решение 22).
+24. CORS - опция приложения `cors` (`boolean | TrieRouterCorsOptions`) поверх
+    `@e22m4u/js-trie-router-cors`: `true` = `{origin: true}`, объект
+    передаётся как есть, `false`/`undefined` отключают CORS
+    (`normalizeCorsOption`). Сервис регистрируется в конструкторе с
+    `noHookRegistration: true` (новая опция `js-trie-router-cors`, значение
+    по умолчанию `false` сохраняет прежнее поведение - регистрацию хука
+    `onRequest`), поэтому хука в `TrieRouter` нет, а CORS применяется явным
+    вызовом `TrieRouterCors.applyCors(req, res)` в
+    `Application.handleRequest` до проверки `build()`, до `HttpStaticRouter`
+    и до `TrieRouter`. Так CORS покрывает статические файлы, API, `404` и
+    ошибку "не собран" без правок `js-trie-router` и
+    `js-http-static-router` и без дублирования логики; `applyCors`
+    возвращает `true` для завершённого preflight-ответа (`204`), ошибка
+    функции `origin` уходит в `RouterErrorSender` (`500`) без
+    CORS-заголовков, потому что они пишутся только после успешной проверки
+    источника; ошибки остальных этапов (404, валидация, обработчики,
+    build-guard) приходят с уже выставленными CORS-заголовками. Публичный
+    метод назван `applyCors`, а не `handleRequest`, потому что он не
+    обрабатывает запрос целиком, а применяет CORS (включая завершение
+    preflight); внутренняя запись заголовков вынесена в приватный
+    `_writeCorsHeaders`. Опция `noHookRegistration` остаётся в `_options`
+    сервиса наравне с остальными опциями. Сервис реэкспортируется пакетом
+    (`TrieRouterCors`). Если при включённой опции `cors` сервис
+    `TrieRouterCors` уже зарегистрирован в контейнере (например, вручную
+    до создания приложения), конструктор выбрасывает
+    `InvalidArgumentError`: такой сервис мог зарегистрировать хук
+    `onRequest`, и CORS применялся бы к запросам дважды. Fail-fast заменяет
+    прежний тихий пропуск регистрации вместо ручного документирования
+    конфликта. Ручная регистрация после создания приложения остаётся
+    возможной: `handleRequest` применяет `TrieRouterCors.applyCors` для
+    любого зарегистрированного сервиса, а `noHookRegistration: true`
+    описан в README `js-trie-router-cors`.
 
 ## 4. Открытые вопросы
 

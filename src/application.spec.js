@@ -7,14 +7,15 @@ import {TrieRouterOptions} from '@e22m4u/js-trie-router';
 import {TrieRouterJsonSchema} from '@e22m4u/js-trie-router-json-schema';
 
 import {
-  Application,
   Service,
-  ServiceContainer,
   operations,
+  Application,
+  TrieRouterCors,
   RouterHookType,
-  ApplicationHookType,
-  ModelMetaRegistry,
+  ServiceContainer,
   ResourceRegistry,
+  ModelMetaRegistry,
+  ApplicationHookType,
   WHERE_CLAUSE_MODEL_NAME,
   FILTER_CLAUSE_MODEL_NAME,
 } from './index.js';
@@ -492,6 +493,196 @@ describe('Application', function () {
         InvalidArgumentError,
         'Element 0 of the option "ignoredMediaTypes" must be a non-empty String',
       );
+    });
+  });
+
+  describe('cors option', function () {
+    const EXAMPLE_ORIGIN = 'http://example.com';
+    const AC_ALLOW_ORIGIN = 'access-control-allow-origin';
+    const AC_ALLOW_METHODS = 'access-control-allow-methods';
+
+    it('should register the TrieRouterCors service when the option "cors" is true', function () {
+      const app = new Application({cors: true});
+      expect(app.hasService(TrieRouterCors)).to.be.true;
+      const disabled = new Application({cors: false});
+      expect(disabled.hasService(TrieRouterCors)).to.be.false;
+      const byDefault = new Application();
+      expect(byDefault.hasService(TrieRouterCors)).to.be.false;
+    });
+
+    it('should reject an invalid cors option', function () {
+      ['yes', 10, null, []].forEach(value => {
+        expect(() => new Application({cors: value}), String(value)).to.throw(
+          InvalidArgumentError,
+          'Option "cors" must be a Boolean or an Object',
+        );
+      });
+    });
+
+    it('should apply CORS to static files and to preflight requests', async function () {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'js-backend-cors-'));
+      try {
+        await fs.mkdir(path.join(root, 'public'));
+        await fs.writeFile(
+          path.join(root, 'public', 'index.html'),
+          'static page',
+        );
+        const app = new Application({
+          staticBaseDir: root,
+          cors: {origin: EXAMPLE_ORIGIN},
+        });
+        app.defineStaticRoute({
+          urlPath: '/docs',
+          fsPath: 'public/index.html',
+        });
+        await app.build();
+        await withServer(app, async base => {
+          let response = await fetch(`${base}/docs`, {
+            headers: {origin: EXAMPLE_ORIGIN},
+          });
+          expect(response.status).to.equal(200);
+          expect(await response.text()).to.equal('static page');
+          expect(response.headers.get(AC_ALLOW_ORIGIN)).to.equal(
+            EXAMPLE_ORIGIN,
+          );
+          response = await fetch(`${base}/docs`, {
+            method: 'OPTIONS',
+            headers: {
+              origin: EXAMPLE_ORIGIN,
+              'access-control-request-method': 'GET',
+            },
+          });
+          expect(response.status).to.equal(204);
+          expect(response.headers.get(AC_ALLOW_ORIGIN)).to.equal(
+            EXAMPLE_ORIGIN,
+          );
+          expect(response.headers.get(AC_ALLOW_METHODS)).to.not.be.null;
+          response = await fetch(`${base}/docs`);
+          expect(response.status).to.equal(200);
+          expect(response.headers.get(AC_ALLOW_ORIGIN)).to.be.null;
+        });
+      } finally {
+        await fs.rm(root, {recursive: true, force: true});
+      }
+    });
+
+    it('should apply CORS to API routes and to not found responses', async function () {
+      const app = createBasicUserApp({cors: true});
+      await app.build();
+      await withServer(app, async base => {
+        let response = await fetch(`${base}/users`, {
+          headers: {origin: EXAMPLE_ORIGIN},
+        });
+        expect(response.status).to.equal(200);
+        expect(response.headers.get(AC_ALLOW_ORIGIN)).to.equal(EXAMPLE_ORIGIN);
+        response = await fetch(`${base}/missing`, {
+          headers: {origin: EXAMPLE_ORIGIN},
+        });
+        expect(response.status).to.equal(404);
+        expect(response.headers.get(AC_ALLOW_ORIGIN)).to.equal(EXAMPLE_ORIGIN);
+      });
+    });
+
+    it('should apply CORS before the build guard', async function () {
+      const app = createBasicUserApp({cors: true});
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/users`, {
+          headers: {origin: EXAMPLE_ORIGIN},
+        });
+        expect(response.status).to.equal(500);
+        expect(response.headers.get(AC_ALLOW_ORIGIN)).to.equal(EXAMPLE_ORIGIN);
+        expect((await response.json()).error.message).to.include('not built');
+      });
+    });
+
+    it('should evaluate the "origin" predicate once per request', async function () {
+      let calls = 0;
+      const app = createBasicUserApp({
+        cors: {
+          origin: () => {
+            calls += 1;
+            return true;
+          },
+        },
+      });
+      await app.build();
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/users`, {
+          method: 'POST',
+          headers: {'content-type': 'application/json', origin: EXAMPLE_ORIGIN},
+          body: JSON.stringify({name: 'John'}),
+        });
+        expect(response.status).to.equal(201);
+        expect(response.headers.get(AC_ALLOW_ORIGIN)).to.equal(EXAMPLE_ORIGIN);
+      });
+      expect(calls).to.equal(1);
+    });
+
+    it('should throw when the TrieRouterCors service is already registered', function () {
+      const container = new ServiceContainer();
+      container.use(TrieRouterCors, {origin: true});
+      expect(() => new Application(container, {cors: true})).to.throw(
+        InvalidArgumentError,
+        'Service "TrieRouterCors" is already registered in the container',
+      );
+    });
+
+    it('should allow the disabled "cors" option when TrieRouterCors is registered', function () {
+      const container = new ServiceContainer();
+      container.use(TrieRouterCors, {origin: true});
+      expect(() => new Application(container)).to.not.throw();
+    });
+
+    it('should respond 500 when the "origin" function throws', async function () {
+      const message = 'Origin check failed.';
+      const app = createBasicUserApp({
+        cors: {
+          origin: () => {
+            throw new Error(message);
+          },
+        },
+      });
+      await app.build();
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/users`, {
+          headers: {origin: EXAMPLE_ORIGIN},
+        });
+        expect(response.status).to.equal(500);
+        expect(response.headers.get(AC_ALLOW_ORIGIN)).to.be.null;
+        expect((await response.json()).error.message).to.equal(message);
+      });
+    });
+
+    it('should respond 500 when an async "origin" function throws', async function () {
+      const message = 'Origin check failed.';
+      const app = createBasicUserApp({
+        cors: {
+          origin: async () => {
+            throw new Error(message);
+          },
+        },
+      });
+      await app.build();
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/users`, {
+          headers: {origin: EXAMPLE_ORIGIN},
+        });
+        expect(response.status).to.equal(500);
+        expect(response.headers.get(AC_ALLOW_ORIGIN)).to.be.null;
+        expect((await response.json()).error.message).to.equal(message);
+      });
+    });
+
+    it('should not set CORS headers when the option "cors" is disabled', async function () {
+      const app = createBasicUserApp();
+      await app.build();
+      await withServer(app, async base => {
+        const response = await fetch(`${base}/users`, {
+          headers: {origin: EXAMPLE_ORIGIN},
+        });
+        expect(response.status).to.equal(200);
+        expect(response.headers.get(AC_ALLOW_ORIGIN)).to.be.null;
+      });
     });
   });
 

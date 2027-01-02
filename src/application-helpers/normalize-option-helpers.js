@@ -102,6 +102,32 @@ export function normalizeOpenApiOption(value) {
 }
 
 /**
+ * Нормализовать опцию cors.
+ *
+ * Значение `true` включает CORS с параметрами по умолчанию
+ * (`{origin: true}`), объект передается в `TrieRouterCors` как есть,
+ * а `false` и `undefined` отключают CORS.
+ *
+ * @param {*} value
+ * @returns {{enabled: boolean, options: object|undefined}}
+ */
+export function normalizeCorsOption(value) {
+  if (value === undefined || value === false) {
+    return {enabled: false, options: undefined};
+  }
+  if (value === true) {
+    return {enabled: true, options: {origin: true}};
+  }
+  if (!isPlainObject(value)) {
+    throw new InvalidArgumentError(
+      'Option "cors" must be a Boolean or an Object, but %v was given.',
+      value,
+    );
+  }
+  return {enabled: true, options: value};
+}
+
+/**
  * Нормализовать список глобальных хуков.
  *
  * @param {*} value

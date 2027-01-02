@@ -1,13 +1,13 @@
 import {builtInModels} from './models/index.js';
 import {ResourceRegistry} from './resource-registry.js';
 import {isPlainObject} from './utils/is-plain-object.js';
+import {TrieRouterCors} from '@e22m4u/js-trie-router-cors';
 import {ResourceSchemaGenerator} from './schema-generator.js';
 import {HttpStaticRouter} from '@e22m4u/js-http-static-router';
 import {Service, isServiceContainer} from '@e22m4u/js-service';
 import {buildEmptyExample} from './utils/build-empty-example.js';
 import {loadAutoload, validateAutoloadOption} from './autoload.js';
 import {buildQueryParameter} from './utils/build-query-parameter.js';
-import {validateStaticRouteDeclaration} from './utils/validate-static-route-declaration.js';
 import {builtInOperations} from './operations/built-in-operations.js';
 import {TrieRouterJsonSchema} from '@e22m4u/js-trie-router-json-schema';
 import {createRouteHooks} from './operation-helpers/create-route-hooks.js';
@@ -17,6 +17,7 @@ import {wrapHandlerWithStatus} from './operation-helpers/wrap-handler-with-statu
 import {createRouteJsonSchema} from './operation-helpers/create-route-json-schema.js';
 import {compileOperationSchemas} from './operation-helpers/compile-operation-schemas.js';
 import {validateRouteDeclaration} from './operation-helpers/validate-route-declaration.js';
+import {validateStaticRouteDeclaration} from './utils/validate-static-route-declaration.js';
 import {createRemoveReadOnlyHook} from './operation-helpers/create-remove-read-only-hook.js';
 import {normalizeResourceDefinition} from './application-helpers/normalize-resource-definition.js';
 import {validateOperationDeclaration} from './operation-helpers/validate-operation-declaration.js';
@@ -28,6 +29,7 @@ import {
 } from './application-hook-registry.js';
 
 import {
+  normalizeCorsOption,
   normalizeHooksOption,
   normalizeOpenApiOption,
   normalizeBasePathOption,
@@ -237,6 +239,7 @@ export class Application extends Service {
     const ignoredMediaTypes = normalizeIgnoredMediaTypesOption(
       options.ignoredMediaTypes,
     );
+    const cors = normalizeCorsOption(options.cors);
 
     // иначе `app.getService(Application)` создаст
     // второй экземпляр вместо возврата текущего
@@ -285,6 +288,25 @@ export class Application extends Service {
         path: openApi.path,
         handler: () => this.getService(OADocumentBuilder).build(),
         meta: {openApi: false},
+      });
+    }
+    if (cors.enabled) {
+      // предварительно зарегистрированный сервис мог включить хук
+      // маршрутизатора, тогда CORS применялся бы к запросам дважды,
+      // поэтому конфликт опции и ручной регистрации запрещается
+      if (this.hasService(TrieRouterCors)) {
+        throw new InvalidArgumentError(
+          'Service "TrieRouterCors" is already registered in the container, ' +
+            'so the option "cors" cannot be used. Remove the manual ' +
+            'registration or disable the option.',
+        );
+      }
+      // CORS применяется методом applyCors в handleRequest приложения
+      // до статических маршрутов, поэтому хук маршрутизатора отключается,
+      // чтобы не применять CORS к запросам повторно
+      this.useService(TrieRouterCors, {
+        ...cors.options,
+        noHookRegistration: true,
       });
     }
     this.handleRequest = this.handleRequest.bind(this);
@@ -386,6 +408,22 @@ export class Application extends Service {
    * @returns {Promise<void>}
    */
   async handleRequest(request, response) {
+    if (this.hasService(TrieRouterCors)) {
+      try {
+        const interrupted = await this.getService(TrieRouterCors).applyCors(
+          request,
+          response,
+        );
+        if (interrupted === true) {
+          return;
+        }
+      } catch (error) {
+        this._router
+          .getService(RouterErrorSender)
+          .send(request, response, error);
+        return;
+      }
+    }
     if (!this._built) {
       const error = new InvalidArgumentError(
         'Application is not built. Call and await app.build() ' +

@@ -45,6 +45,7 @@ __export(index_exports, {
   RouterHookType: () => import_js_trie_router2.RouterHookType,
   Service: () => import_js_service5.Service,
   ServiceContainer: () => import_js_service5.ServiceContainer,
+  TrieRouterCors: () => import_js_trie_router_cors2.TrieRouterCors,
   WHERE_CLAUSE_MODEL_NAME: () => WHERE_CLAUSE_MODEL_NAME,
   operations: () => operations
 });
@@ -190,6 +191,9 @@ function isPlainObject(value) {
   );
 }
 __name(isPlainObject, "isPlainObject");
+
+// src/application.js
+var import_js_trie_router_cors = require("@e22m4u/js-trie-router-cors");
 
 // src/schema-generator.js
 var import_js_repository2 = require("@e22m4u/js-repository");
@@ -470,26 +474,8 @@ function buildQueryParameter(name, schema, required = false) {
 }
 __name(buildQueryParameter, "buildQueryParameter");
 
-// src/utils/validate-static-route-declaration.js
-var import_js_repository5 = require("@e22m4u/js-repository");
-var STATIC_ROUTE_OPTION_NAMES = ["urlPath", "fsPath"];
-function validateStaticRouteDeclaration(staticRouteDefinition) {
-  if (!isPlainObject(staticRouteDefinition)) {
-    return;
-  }
-  for (const optionName of Object.keys(staticRouteDefinition)) {
-    if (!STATIC_ROUTE_OPTION_NAMES.includes(optionName)) {
-      throw new import_js_repository5.InvalidArgumentError(
-        "Option %v is not supported in the static route definition.",
-        optionName
-      );
-    }
-  }
-}
-__name(validateStaticRouteDeclaration, "validateStaticRouteDeclaration");
-
 // src/operations/find.js
-var import_js_repository7 = require("@e22m4u/js-repository");
+var import_js_repository6 = require("@e22m4u/js-repository");
 
 // src/errors/not-found-error.js
 var NotFoundError = class extends Error {
@@ -509,11 +495,11 @@ var NotFoundError = class extends Error {
 };
 
 // src/operations/context-helpers.js
-var import_js_repository6 = require("@e22m4u/js-repository");
+var import_js_repository5 = require("@e22m4u/js-repository");
 function getModelNameFromContext(ctx) {
   const modelName = ctx?.meta?.resource?.model;
   if (!modelName || typeof modelName !== "string") {
-    throw new import_js_repository6.InvalidArgumentError(
+    throw new import_js_repository5.InvalidArgumentError(
       "Built-in operation requires the route meta.resource.model."
     );
   }
@@ -521,7 +507,7 @@ function getModelNameFromContext(ctx) {
 }
 __name(getModelNameFromContext, "getModelNameFromContext");
 function getRepositoryFromContext(ctx, modelName) {
-  return ctx.container.get(import_js_repository6.DatabaseSchema).getRepository(modelName);
+  return ctx.container.get(import_js_repository5.DatabaseSchema).getRepository(modelName);
 }
 __name(getRepositoryFromContext, "getRepositoryFromContext");
 function getFilterFromContext(ctx) {
@@ -541,7 +527,7 @@ function getWhereFromContext(ctx) {
 }
 __name(getWhereFromContext, "getWhereFromContext");
 function mapNotFoundError(error, modelName, id) {
-  if (error instanceof import_js_repository6.InvalidArgumentError && /does not exist|not found/i.test(error.message)) {
+  if (error instanceof import_js_repository5.InvalidArgumentError && /does not exist|not found/i.test(error.message)) {
     return new NotFoundError(
       `Model "${modelName}" with id ${JSON.stringify(id)} was not found.`
     );
@@ -563,7 +549,7 @@ function findOperation(modelInfo) {
     path: "/",
     query: {
       filter: {
-        type: import_js_repository7.DataType.OBJECT,
+        type: import_js_repository6.DataType.OBJECT,
         model: FILTER_CLAUSE_MODEL_NAME
       }
     },
@@ -574,7 +560,7 @@ function findOperation(modelInfo) {
 __name(findOperation, "findOperation");
 
 // src/operations/count.js
-var import_js_repository8 = require("@e22m4u/js-repository");
+var import_js_repository7 = require("@e22m4u/js-repository");
 async function count(ctx) {
   const modelName = getModelNameFromContext(ctx);
   const repository = getRepositoryFromContext(ctx, modelName);
@@ -588,13 +574,13 @@ function countOperation() {
     path: "/count",
     query: {
       where: {
-        type: import_js_repository8.DataType.OBJECT,
+        type: import_js_repository7.DataType.OBJECT,
         model: WHERE_CLAUSE_MODEL_NAME
       }
     },
     returns: {
       count: {
-        type: import_js_repository8.DataType.NUMBER,
+        type: import_js_repository7.DataType.NUMBER,
         required: true,
         "x-js-type": "integer"
       }
@@ -605,7 +591,7 @@ function countOperation() {
 __name(countOperation, "countOperation");
 
 // src/operations/create.js
-var import_js_repository9 = require("@e22m4u/js-repository");
+var import_js_repository8 = require("@e22m4u/js-repository");
 async function create(ctx) {
   const modelName = getModelNameFromContext(ctx);
   const repository = getRepositoryFromContext(ctx, modelName);
@@ -619,7 +605,7 @@ function createOperation(modelInfo) {
     status: 201,
     query: {
       filter: {
-        type: import_js_repository9.DataType.OBJECT,
+        type: import_js_repository8.DataType.OBJECT,
         model: FILTER_CLAUSE_MODEL_NAME
       }
     },
@@ -631,7 +617,7 @@ function createOperation(modelInfo) {
 __name(createOperation, "createOperation");
 
 // src/operations/find-by-id.js
-var import_js_repository10 = require("@e22m4u/js-repository");
+var import_js_repository9 = require("@e22m4u/js-repository");
 async function findById(ctx) {
   const modelName = getModelNameFromContext(ctx);
   const repository = getRepositoryFromContext(ctx, modelName);
@@ -652,7 +638,7 @@ function findByIdOperation(modelInfo) {
     },
     query: {
       filter: {
-        type: import_js_repository10.DataType.OBJECT,
+        type: import_js_repository9.DataType.OBJECT,
         model: FILTER_CLAUSE_MODEL_NAME
       }
     },
@@ -663,7 +649,7 @@ function findByIdOperation(modelInfo) {
 __name(findByIdOperation, "findByIdOperation");
 
 // src/operations/patch-by-id.js
-var import_js_repository11 = require("@e22m4u/js-repository");
+var import_js_repository10 = require("@e22m4u/js-repository");
 async function patchById(ctx) {
   const modelName = getModelNameFromContext(ctx);
   const repository = getRepositoryFromContext(ctx, modelName);
@@ -684,7 +670,7 @@ function patchByIdOperation(modelInfo) {
     },
     query: {
       filter: {
-        type: import_js_repository11.DataType.OBJECT,
+        type: import_js_repository10.DataType.OBJECT,
         model: FILTER_CLAUSE_MODEL_NAME
       }
     },
@@ -728,7 +714,7 @@ function deleteByIdOperation(modelInfo) {
 __name(deleteByIdOperation, "deleteByIdOperation");
 
 // src/operations/replace-by-id.js
-var import_js_repository12 = require("@e22m4u/js-repository");
+var import_js_repository11 = require("@e22m4u/js-repository");
 async function replaceById(ctx) {
   const modelName = getModelNameFromContext(ctx);
   const repository = getRepositoryFromContext(ctx, modelName);
@@ -753,7 +739,7 @@ function replaceByIdOperation(modelInfo) {
     },
     query: {
       filter: {
-        type: import_js_repository12.DataType.OBJECT,
+        type: import_js_repository11.DataType.OBJECT,
         model: FILTER_CLAUSE_MODEL_NAME
       }
     },
@@ -816,13 +802,13 @@ __name(createRouteHooks, "createRouteHooks");
 
 // src/model-meta-registry.js
 var import_js_service2 = require("@e22m4u/js-service");
-var import_js_repository13 = require("@e22m4u/js-repository");
+var import_js_repository12 = require("@e22m4u/js-repository");
 function normalizePropertyList(modelName, optionName, value) {
   if (value === void 0) {
     return [];
   }
   if (!Array.isArray(value)) {
-    throw new import_js_repository13.InvalidArgumentError(
+    throw new import_js_repository12.InvalidArgumentError(
       "Option %v of the model %v must be an Array, but %v was given.",
       optionName,
       modelName,
@@ -833,7 +819,7 @@ function normalizePropertyList(modelName, optionName, value) {
   const seen = /* @__PURE__ */ new Set();
   value.forEach((propertyName, index) => {
     if (!propertyName || typeof propertyName !== "string") {
-      throw new import_js_repository13.InvalidArgumentError(
+      throw new import_js_repository12.InvalidArgumentError(
         "Element %d of the option %v of the model %v must be a non-empty String, but %v was given.",
         index,
         optionName,
@@ -842,7 +828,7 @@ function normalizePropertyList(modelName, optionName, value) {
       );
     }
     if (seen.has(propertyName)) {
-      throw new import_js_repository13.InvalidArgumentError(
+      throw new import_js_repository12.InvalidArgumentError(
         "Option %v of the model %v has a duplicate property %v.",
         optionName,
         modelName,
@@ -875,8 +861,8 @@ var ModelMetaRegistry = class extends import_js_service2.Service {
    */
   set(modelName, meta = {}) {
     this._meta.set(modelName, {
-      hidden: (0, import_js_repository13.cloneDeep)(meta.hidden ?? []),
-      readOnly: (0, import_js_repository13.cloneDeep)(meta.readOnly ?? [])
+      hidden: (0, import_js_repository12.cloneDeep)(meta.hidden ?? []),
+      readOnly: (0, import_js_repository12.cloneDeep)(meta.readOnly ?? [])
     });
     return this;
   }
@@ -905,20 +891,20 @@ var ModelMetaRegistry = class extends import_js_service2.Service {
 };
 
 // src/operation-helpers/process-model-ref-tree.js
-var import_js_repository14 = require("@e22m4u/js-repository");
+var import_js_repository13 = require("@e22m4u/js-repository");
 function createRelationRefTree(relDef, relationName, value, metaRegistry) {
   let targetModel = relDef.model;
   if (!targetModel && relDef.polymorphic) {
-    const discriminator = relDef.discriminator ?? `${(0, import_js_repository14.singularize)(relationName)}Type`;
+    const discriminator = relDef.discriminator ?? `${(0, import_js_repository13.singularize)(relationName)}Type`;
     targetModel = value[discriminator];
   }
   if (typeof targetModel !== "string" || !metaRegistry.has(targetModel)) {
     return void 0;
   }
-  if (relDef.type === import_js_repository14.RelationType.HAS_MANY || relDef.type === import_js_repository14.RelationType.REFERENCES_MANY) {
+  if (relDef.type === import_js_repository13.RelationType.HAS_MANY || relDef.type === import_js_repository13.RelationType.REFERENCES_MANY) {
     return { type: "array", items: { type: "model", model: targetModel } };
   }
-  if (relDef.type === import_js_repository14.RelationType.BELONGS_TO || relDef.type === import_js_repository14.RelationType.HAS_ONE) {
+  if (relDef.type === import_js_repository13.RelationType.BELONGS_TO || relDef.type === import_js_repository13.RelationType.HAS_ONE) {
     return { type: "model", model: targetModel };
   }
   return void 0;
@@ -953,7 +939,7 @@ function processModelRefTree(value, tree, metaKey, ctx) {
     return value;
   }
   const metaRegistry = ctx.container.get(ModelMetaRegistry);
-  const utils = ctx.container.get(import_js_repository14.ModelDefinitionUtils);
+  const utils = ctx.container.get(import_js_repository13.ModelDefinitionUtils);
   const relationsDef = utils.getRelationsDefinitionInBaseModelHierarchy(
     tree.model
   );
@@ -1037,7 +1023,7 @@ function createStripHiddenHook(returnsTree) {
 __name(createStripHiddenHook, "createStripHiddenHook");
 
 // src/operation-helpers/extract-path-param-names.js
-var import_js_repository15 = require("@e22m4u/js-repository");
+var import_js_repository14 = require("@e22m4u/js-repository");
 function extractPathParamNames(path2, declarationLabel) {
   const names = [];
   for (const segment of path2.split("/")) {
@@ -1046,7 +1032,7 @@ function extractPathParamNames(path2, declarationLabel) {
     }
     const name = segment.slice(1);
     if (!name || !/^[A-Za-z0-9_]+$/.test(name)) {
-      throw new import_js_repository15.InvalidArgumentError(
+      throw new import_js_repository14.InvalidArgumentError(
         "%v has an invalid path parameter %v.",
         declarationLabel,
         segment
@@ -1262,18 +1248,18 @@ function compileRootRefTree(declaration, context, resolveReference) {
 __name(compileRootRefTree, "compileRootRefTree");
 
 // src/operation-helpers/validate-route-declaration.js
-var import_js_repository21 = require("@e22m4u/js-repository");
+var import_js_repository20 = require("@e22m4u/js-repository");
 
 // src/operation-helpers/validate-property-map.js
-var import_js_repository16 = require("@e22m4u/js-repository");
+var import_js_repository15 = require("@e22m4u/js-repository");
 function validatePropertyMap(propertyMap, groupName, declarationLabel, container) {
-  const validator = container ? container.get(import_js_repository16.PropertiesDefinitionValidator) : void 0;
+  const validator = container ? container.get(import_js_repository15.PropertiesDefinitionValidator) : void 0;
   const storageKeys = ["primaryKey", "columnName", "columnType", "unique"];
   for (const [propertyName, propertyDef] of Object.entries(propertyMap)) {
     if (propertyDef && typeof propertyDef === "object") {
       storageKeys.forEach((storageKey) => {
         if (storageKey in propertyDef) {
-          throw new import_js_repository16.InvalidArgumentError(
+          throw new import_js_repository15.InvalidArgumentError(
             "Option %v of the property %v in the %v must not be provided in %v.",
             storageKey,
             propertyName,
@@ -1289,7 +1275,7 @@ function validatePropertyMap(propertyMap, groupName, declarationLabel, container
     if (groupName === "params") {
       const propertyType = typeof propertyDef === "string" ? propertyDef : propertyDef?.type;
       if (propertyType === "object" || propertyDef?.model || propertyDef?.itemModel || propertyDef?.itemType === "object") {
-        throw new import_js_repository16.InvalidArgumentError(
+        throw new import_js_repository15.InvalidArgumentError(
           'Property %v of the %v in "params" must have a scalar type or an array of scalar types.',
           propertyName,
           declarationLabel
@@ -1301,31 +1287,31 @@ function validatePropertyMap(propertyMap, groupName, declarationLabel, container
 __name(validatePropertyMap, "validatePropertyMap");
 
 // src/utils/validate-path-option.js
-var import_js_repository17 = require("@e22m4u/js-repository");
+var import_js_repository16 = require("@e22m4u/js-repository");
 function validatePathOption(value, optionName) {
   if (!value || typeof value !== "string") {
-    throw new import_js_repository17.InvalidArgumentError(
+    throw new import_js_repository16.InvalidArgumentError(
       "Option %v must be a non-empty String, but %v was given.",
       optionName,
       value
     );
   }
   if (!value.startsWith("/")) {
-    throw new import_js_repository17.InvalidArgumentError(
+    throw new import_js_repository16.InvalidArgumentError(
       'Option %v must start with "/", but %v was given.',
       optionName,
       value
     );
   }
   if (value.length > 1 && value.endsWith("/")) {
-    throw new import_js_repository17.InvalidArgumentError(
+    throw new import_js_repository16.InvalidArgumentError(
       'Option %v must not have a trailing "/", but %v was given.',
       optionName,
       value
     );
   }
   if (value.includes("?") || value.includes("#")) {
-    throw new import_js_repository17.InvalidArgumentError(
+    throw new import_js_repository16.InvalidArgumentError(
       "Option %v must be a path without query or hash, but %v was given.",
       optionName,
       value
@@ -1335,7 +1321,7 @@ function validatePathOption(value, optionName) {
 __name(validatePathOption, "validatePathOption");
 
 // src/utils/validate-hooks-option.js
-var import_js_repository18 = require("@e22m4u/js-repository");
+var import_js_repository17 = require("@e22m4u/js-repository");
 function validateHooksOption(value, optionName, declarationLabel) {
   if (value === void 0) {
     return;
@@ -1344,7 +1330,7 @@ function validateHooksOption(value, optionName, declarationLabel) {
     return;
   }
   if (!Array.isArray(value)) {
-    throw new import_js_repository18.InvalidArgumentError(
+    throw new import_js_repository17.InvalidArgumentError(
       "Option %v of the %v must be a Function or an Array, but %v was given.",
       optionName,
       declarationLabel,
@@ -1353,7 +1339,7 @@ function validateHooksOption(value, optionName, declarationLabel) {
   }
   value.forEach((hook, index) => {
     if (typeof hook !== "function") {
-      throw new import_js_repository18.InvalidArgumentError(
+      throw new import_js_repository17.InvalidArgumentError(
         "Element %d of the option %v of the %v must be a Function, but %v was given.",
         index,
         optionName,
@@ -1366,14 +1352,14 @@ function validateHooksOption(value, optionName, declarationLabel) {
 __name(validateHooksOption, "validateHooksOption");
 
 // src/operation-helpers/validate-root-declaration.js
-var import_js_repository19 = require("@e22m4u/js-repository");
+var import_js_repository18 = require("@e22m4u/js-repository");
 function validateRootDeclaration(value, optionName, declarationLabel) {
   if (value === void 0) {
     return;
   }
   if (typeof value === "string") {
     if (!value) {
-      throw new import_js_repository19.InvalidArgumentError(
+      throw new import_js_repository18.InvalidArgumentError(
         "Option %v of the %v must be a non-empty String, an Object or an Array, but %v was given.",
         optionName,
         declarationLabel,
@@ -1391,7 +1377,7 @@ function validateRootDeclaration(value, optionName, declarationLabel) {
       return;
     }
   }
-  throw new import_js_repository19.InvalidArgumentError(
+  throw new import_js_repository18.InvalidArgumentError(
     "Option %v of the %v must be a non-empty String, an Object or an Array with a single item, but %v was given.",
     optionName,
     declarationLabel,
@@ -1401,13 +1387,13 @@ function validateRootDeclaration(value, optionName, declarationLabel) {
 __name(validateRootDeclaration, "validateRootDeclaration");
 
 // src/utils/validate-openapi-option.js
-var import_js_repository20 = require("@e22m4u/js-repository");
+var import_js_repository19 = require("@e22m4u/js-repository");
 function validateOpenApiOption(value, optionName, declarationLabel) {
   if (value === void 0 || typeof value === "boolean") {
     return;
   }
   if (!isPlainObject(value)) {
-    throw new import_js_repository20.InvalidArgumentError(
+    throw new import_js_repository19.InvalidArgumentError(
       "Option %v of the %v must be a Boolean or an Object, but %v was given.",
       optionName,
       declarationLabel,
@@ -1456,14 +1442,14 @@ var ROUTE_OPTION_NAMES = [
 ];
 function validateRouteDeclaration(routeDefinition, container = void 0) {
   if (!isPlainObject(routeDefinition)) {
-    throw new import_js_repository21.InvalidArgumentError(
+    throw new import_js_repository20.InvalidArgumentError(
       "Route definition must be an Object, but %v was given.",
       routeDefinition
     );
   }
   for (const optionName of Object.keys(routeDefinition)) {
     if (!ROUTE_OPTION_NAMES.includes(optionName)) {
-      throw new import_js_repository21.InvalidArgumentError(
+      throw new import_js_repository20.InvalidArgumentError(
         "Option %v is not supported in the route definition.",
         optionName
       );
@@ -1471,26 +1457,26 @@ function validateRouteDeclaration(routeDefinition, container = void 0) {
   }
   const { method, path: path2 } = routeDefinition;
   if (!method || typeof method !== "string") {
-    throw new import_js_repository21.InvalidArgumentError(
+    throw new import_js_repository20.InvalidArgumentError(
       'Route requires the option "method" to be a non-empty String, but %v was given.',
       method
     );
   }
   if (!OPERATION_HTTP_METHODS.includes(method.toUpperCase())) {
-    throw new import_js_repository21.InvalidArgumentError(
+    throw new import_js_repository20.InvalidArgumentError(
       'Option "method" of the route must be one of HTTP methods: %l, but %v was given.',
       OPERATION_HTTP_METHODS,
       method
     );
   }
   if (path2 === void 0) {
-    throw new import_js_repository21.InvalidArgumentError('Route requires the option "path".');
+    throw new import_js_repository20.InvalidArgumentError('Route requires the option "path".');
   }
   validatePathOption(path2, "path");
   const routeLabel = `${method.toUpperCase()} ${path2}`;
   const declarationLabel = `route ${routeLabel}`;
   if (typeof routeDefinition.handler !== "function") {
-    throw new import_js_repository21.InvalidArgumentError(
+    throw new import_js_repository20.InvalidArgumentError(
       'Route %v requires the option "handler" to be a Function, but %v was given.',
       routeLabel,
       routeDefinition.handler
@@ -1508,14 +1494,14 @@ function validateRouteDeclaration(routeDefinition, container = void 0) {
   );
   validateOpenApiOption(routeDefinition.openApi, "openApi", declarationLabel);
   if (routeDefinition.params !== void 0 && !isPlainObject(routeDefinition.params)) {
-    throw new import_js_repository21.InvalidArgumentError(
+    throw new import_js_repository20.InvalidArgumentError(
       'Option "params" of the route %v must be an Object, but %v was given.',
       routeLabel,
       routeDefinition.params
     );
   }
   if (routeDefinition.query !== void 0 && !isPlainObject(routeDefinition.query)) {
-    throw new import_js_repository21.InvalidArgumentError(
+    throw new import_js_repository20.InvalidArgumentError(
       'Option "query" of the route %v must be an Object, but %v was given.',
       routeLabel,
       routeDefinition.query
@@ -1550,7 +1536,7 @@ function validateRouteDeclaration(routeDefinition, container = void 0) {
   const paramsDef = routeDefinition.params || {};
   pathParamNames.forEach((paramName) => {
     if (!Object.prototype.hasOwnProperty.call(paramsDef, paramName)) {
-      throw new import_js_repository21.InvalidArgumentError(
+      throw new import_js_repository20.InvalidArgumentError(
         'Route %v has a path parameter %v that is not declared in "params".',
         routeLabel,
         paramName
@@ -1559,6 +1545,24 @@ function validateRouteDeclaration(routeDefinition, container = void 0) {
   });
 }
 __name(validateRouteDeclaration, "validateRouteDeclaration");
+
+// src/utils/validate-static-route-declaration.js
+var import_js_repository21 = require("@e22m4u/js-repository");
+var STATIC_ROUTE_OPTION_NAMES = ["urlPath", "fsPath"];
+function validateStaticRouteDeclaration(staticRouteDefinition) {
+  if (!isPlainObject(staticRouteDefinition)) {
+    return;
+  }
+  for (const optionName of Object.keys(staticRouteDefinition)) {
+    if (!STATIC_ROUTE_OPTION_NAMES.includes(optionName)) {
+      throw new import_js_repository21.InvalidArgumentError(
+        "Option %v is not supported in the static route definition.",
+        optionName
+      );
+    }
+  }
+}
+__name(validateStaticRouteDeclaration, "validateStaticRouteDeclaration");
 
 // src/operation-helpers/create-remove-read-only-hook.js
 function createRemoveReadOnlyHook(bodyTree, queryTree) {
@@ -2197,6 +2201,22 @@ function normalizeOpenApiOption(value) {
   };
 }
 __name(normalizeOpenApiOption, "normalizeOpenApiOption");
+function normalizeCorsOption(value) {
+  if (value === void 0 || value === false) {
+    return { enabled: false, options: void 0 };
+  }
+  if (value === true) {
+    return { enabled: true, options: { origin: true } };
+  }
+  if (!isPlainObject(value)) {
+    throw new import_js_repository27.InvalidArgumentError(
+      'Option "cors" must be a Boolean or an Object, but %v was given.',
+      value
+    );
+  }
+  return { enabled: true, options: value };
+}
+__name(normalizeCorsOption, "normalizeCorsOption");
 function normalizeHooksOption(value, optionName) {
   if (value === void 0) {
     return [];
@@ -2668,6 +2688,7 @@ var Application = class _Application extends import_js_service4.Service {
     const ignoredMediaTypes = normalizeIgnoredMediaTypesOption(
       options.ignoredMediaTypes
     );
+    const cors = normalizeCorsOption(options.cors);
     this.setService(_Application, this);
     this._basePath = basePath;
     this._openApi = openApi;
@@ -2707,6 +2728,17 @@ var Application = class _Application extends import_js_service4.Service {
         path: openApi.path,
         handler: /* @__PURE__ */ __name(() => this.getService(import_js_trie_router_openapi.OADocumentBuilder).build(), "handler"),
         meta: { openApi: false }
+      });
+    }
+    if (cors.enabled) {
+      if (this.hasService(import_js_trie_router_cors.TrieRouterCors)) {
+        throw new import_js_repository31.InvalidArgumentError(
+          'Service "TrieRouterCors" is already registered in the container, so the option "cors" cannot be used. Remove the manual registration or disable the option.'
+        );
+      }
+      this.useService(import_js_trie_router_cors.TrieRouterCors, {
+        ...cors.options,
+        noHookRegistration: true
       });
     }
     this.handleRequest = this.handleRequest.bind(this);
@@ -2799,6 +2831,20 @@ var Application = class _Application extends import_js_service4.Service {
    * @returns {Promise<void>}
    */
   async handleRequest(request, response) {
+    if (this.hasService(import_js_trie_router_cors.TrieRouterCors)) {
+      try {
+        const interrupted = await this.getService(import_js_trie_router_cors.TrieRouterCors).applyCors(
+          request,
+          response
+        );
+        if (interrupted === true) {
+          return;
+        }
+      } catch (error) {
+        this._router.getService(import_js_trie_router.RouterErrorSender).send(request, response, error);
+        return;
+      }
+    }
     if (!this._built) {
       const error = new import_js_repository31.InvalidArgumentError(
         "Application is not built. Call and await app.build() before handling requests."
@@ -3682,6 +3728,7 @@ var operations = {
 
 // src/index.js
 var import_js_trie_router2 = require("@e22m4u/js-trie-router");
+var import_js_trie_router_cors2 = require("@e22m4u/js-trie-router-cors");
 var import_js_service5 = require("@e22m4u/js-service");
 var import_js_repository32 = require("@e22m4u/js-repository");
 // Annotate the CommonJS export names for ESM import in node:
@@ -3700,6 +3747,7 @@ var import_js_repository32 = require("@e22m4u/js-repository");
   RouterHookType,
   Service,
   ServiceContainer,
+  TrieRouterCors,
   WHERE_CLAUSE_MODEL_NAME,
   operations
 });

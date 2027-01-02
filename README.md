@@ -40,6 +40,7 @@ Backend-фреймворк для Node.js: источники данных, мо
 - [Маршрут](#маршрут)
   - [Контекст запроса](#контекст-запроса)
   - [Статический маршрут](#статический-маршрут)
+- [CORS](#cors)
 - [Опции приложения](#опции-приложения)
 - [Справочник API](#справочник-api)
   - [Метод defineDatasource](#метод-definedatasource)
@@ -1147,7 +1148,44 @@ export default app => {
 маршрутом. Если файл не найден, запрос обрабатывается обычными
 маршрутами. Поддерживаются методы `GET` и `HEAD`. Префикс `basePath`,
 OpenAPI и хуки к статическим маршрутам не применяются. Файлы начинают
-отдаваться после успешного `build()`.
+отдаваться после успешного `build()`. CORS включается опцией `cors`
+приложения и применяется ко всем маршрутам (см. [CORS](#cors)).
+
+## CORS
+
+Опция `cors` включает кросс-доменные запросы для всех запросов
+приложения: статических маршрутов, маршрутов `TrieRouter` (включая
+ответы `404`) и ответа об ошибке конфигурации до вызова `build()`.
+
+```js
+new Application({
+  // разрешить запросы с любых источников
+  cors: true,
+});
+```
+
+Значение `true` включает CORS с параметрами по умолчанию
+(`{origin: true}`). Объект передается в
+[@e22m4u/js-trie-router-cors](https://www.npmjs.com/package/@e22m4u/js-trie-router-cors)
+как есть, что позволяет указать разрешенные источники, методы, заголовки,
+`credentials` и время кэширования preflight-ответа:
+
+```js
+new Application({
+  cors: {
+    origin: ['https://example.com', /\.example\.com$/],
+    methods: 'GET, POST',
+    allowedHeaders: 'Content-Type, Authorization',
+    credentials: true,
+    maxAge: 3600,
+  },
+});
+```
+
+Опция `cors` несовместима с предварительно зарегистрированным в контейнере
+сервисом `TrieRouterCors`: конструктор выбрасывает `InvalidArgumentError`,
+так как такой сервис мог включить хук `onRequest` и CORS применялся бы к
+запросам дважды.
 
 ## Опции приложения
 
@@ -1170,6 +1208,9 @@ constructor(options?: ApplicationOptions);
 - `basePath: string` префикс маршрутов ресурсов;
 - `staticBaseDir: string` абсолютный путь базового каталога статических
   маршрутов;
+- `cors: boolean | TrieRouterCorsOptions` включение CORS: `true` включает
+  CORS с параметрами по умолчанию (`{origin: true}`), объект передается в
+  `TrieRouterCors` как есть (см. [CORS](#cors));
 - `openApi: boolean | object` документ OpenAPI: `true` или объект с полями
   документа (`info`, `components`, `security`, `servers` и т.д.) и
   служебным `path`;
@@ -1204,6 +1245,7 @@ new Application({
   },
   preHandler: () => {},
   postHandler: [() => {}],
+  cors: true,
   autoload: '/app/src',
   requestBodyBytesLimit: 1024 * 1024,
   ignoredMediaTypes: ['application/xml'],
@@ -1241,6 +1283,8 @@ new Application({
   [@e22m4u/js-repository](https://www.npmjs.com/package/@e22m4u/js-repository);
 - `RouterHookType` - реэкспорт из
   [@e22m4u/js-trie-router](https://www.npmjs.com/package/@e22m4u/js-trie-router);
+- `TrieRouterCors` - реэкспорт из
+  [@e22m4u/js-trie-router-cors](https://www.npmjs.com/package/@e22m4u/js-trie-router-cors);
 - `Service`, `ServiceContainer` - реэкспорт из
   [@e22m4u/js-service](https://www.npmjs.com/package/@e22m4u/js-service).
 
