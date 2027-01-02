@@ -215,8 +215,8 @@ async function validateModuleSuffixes(moduleDir) {
       }
       const filePath = path.join(moduleDir, entry.name);
       throw new InvalidArgumentError(
-        'File %v has the suffix %v, ' +
-          'but module declarations must use the suffix %v.',
+        'File %v has the suffix %v, but module declarations ' +
+          'must use the suffix %v instead.',
         filePath,
         `.${wrongSuffix}${ext}`,
         `.${suffix}${ext}`,

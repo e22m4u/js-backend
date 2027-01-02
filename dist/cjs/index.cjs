@@ -357,6 +357,7 @@ var MODULE_DECLARATION_SUFFIXES = {
   routes: "routes"
 };
 var DECLARATION_EXTENSIONS = [".js", ".mjs", ".cjs"];
+var NEAR_MISS_SUFFIXES = createNearMissSuffixMap();
 var AUTOLOAD_OPTION_KEYS = [...AUTOLOAD_SUBDIRS, AUTOLOAD_MODULES_DIR];
 function compareNames(a, b) {
   return a.localeCompare(b, void 0, { numeric: true, sensitivity: "base" });
@@ -439,6 +440,41 @@ function createDeclarationFilter(suffix) {
   };
 }
 __name(createDeclarationFilter, "createDeclarationFilter");
+function createNearMissSuffixMap() {
+  const nearMissSuffixes = /* @__PURE__ */ new Map();
+  for (const suffix of Object.values(MODULE_DECLARATION_SUFFIXES)) {
+    const wrongSuffix = suffix.endsWith("s") ? suffix.slice(0, -1) : `${suffix}s`;
+    nearMissSuffixes.set(wrongSuffix, suffix);
+  }
+  return nearMissSuffixes;
+}
+__name(createNearMissSuffixMap, "createNearMissSuffixMap");
+async function validateModuleSuffixes(moduleDir) {
+  const entries = await import_promises.default.readdir(moduleDir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (!entry.isFile()) {
+      continue;
+    }
+    const ext = import_node_path.default.extname(entry.name).toLowerCase();
+    if (!DECLARATION_EXTENSIONS.includes(ext)) {
+      continue;
+    }
+    const name = entry.name.slice(0, -ext.length);
+    for (const [wrongSuffix, suffix] of NEAR_MISS_SUFFIXES) {
+      if (!name.endsWith(`.${wrongSuffix}`)) {
+        continue;
+      }
+      const filePath = import_node_path.default.join(moduleDir, entry.name);
+      throw new import_js_repository4.InvalidArgumentError(
+        "File %v has the suffix %v, but module declarations must use the suffix %v instead.",
+        filePath,
+        `.${wrongSuffix}${ext}`,
+        `.${suffix}${ext}`
+      );
+    }
+  }
+}
+__name(validateModuleSuffixes, "validateModuleSuffixes");
 async function getModuleDirs(modulesDir) {
   const entries = await import_promises.default.readdir(modulesDir, { withFileTypes: true });
   return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort(compareNames).map((name) => import_node_path.default.join(modulesDir, name));
@@ -473,6 +509,9 @@ async function loadAutoload(autoload, app) {
     modulesDir = dirPath;
   }
   const moduleDirs = modulesDir ? await getModuleDirs(modulesDir) : [];
+  for (const moduleDir of moduleDirs) {
+    await validateModuleSuffixes(moduleDir);
+  }
   for (const phase of AUTOLOAD_SUBDIRS) {
     if (isRootAutoload) {
       const dirPath = import_node_path.default.join(autoload, phase);

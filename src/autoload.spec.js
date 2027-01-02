@@ -195,7 +195,7 @@ describe('autoload', function () {
         await expect(loadAutoload(root, app)).to.be.rejectedWith(
           InvalidArgumentError,
           `File "${filePath}" has the suffix ".${wrongSuffix}.js", ` +
-            `but module declarations must use the suffix ".${suffix}.js".`,
+            `but module declarations must use the suffix ".${suffix}.js" instead.`,
         );
         expect(journal).to.eql([]);
       } finally {
@@ -219,7 +219,7 @@ describe('autoload', function () {
         await expect(loadAutoload(root, app)).to.be.rejectedWith(
           InvalidArgumentError,
           `File "${filePath}" has the suffix ".models${ext}", ` +
-            `but module declarations must use the suffix ".model${ext}".`,
+            `but module declarations must use the suffix ".model${ext}" instead.`,
         );
         expect(journal).to.eql([]);
       } finally {
